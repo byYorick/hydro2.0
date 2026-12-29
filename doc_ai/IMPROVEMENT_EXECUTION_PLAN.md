@@ -22,7 +22,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: статические и динамические рёбра собраны в одном модуле; недостижимые стадии и тупики ловятся тестом.
 - Приёмка: `analyze_topology` для `two_tank`, `single_tank`, drip, lighting и diagnostics без unreachable/dead-end/missing refs.
-- Статус: `todo`
+- Статус: `done`. Проверка: `pytest -q tests/unit/test_ae3lite_workflow_graph.py tests/unit/test_ae3lite_workflow_topology.py` — 40 passed.
 
 ### A3. Fail-safe после внешней отмены flow-path
 
