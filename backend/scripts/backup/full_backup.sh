@@ -14,12 +14,14 @@ export DEPLOY_ENV_FILE="${DEPLOY_ENV_FILE:-${BACKUP_SOURCE_ROOT}/.env}"
 export DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-${BACKUP_SOURCE_ROOT}/docker-compose.dev.yml}"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
+command -v sha256sum >/dev/null || { echo "sha256sum is required" >&2; exit 1; }
 mkdir -p "${BACKUP_DIR}/full"
+BACKUP_DIR=$(cd "$BACKUP_DIR" && pwd)
 BACKUP_SUBDIR=$(mktemp -d "${BACKUP_DIR}/full/${TIMESTAMP}_XXXXXX")
 BACKUP_RESULTS=()
 
 backup_component() {
-    local component=$1 script=$2 skip=$3 output artifact status
+    local component=$1 script=$2 skip=$3 output artifact status checksum=""
     if [ "${skip}" = 1 ]; then
         BACKUP_RESULTS+=("$(jq -cn --arg component "${component}" '{component:$component,status:"skipped",reason:"explicitly_disabled"}')")
         return
@@ -30,6 +32,8 @@ backup_component() {
     if output=$(BACKUP_DIR="${BACKUP_SUBDIR}" bash "${SCRIPT_DIR}/${script}" 2>&1); then
         artifact=$(printf '%s\n' "${output}" | tail -n 1)
         if [ -f "${artifact}" ] && [ -s "${artifact}" ]; then
+            checksum=$(sha256sum < "$artifact")
+            checksum=${checksum%% *}
             status=success
         elif [ -d "${artifact}" ] && [ -f "${artifact}/manifest.json" ] &&
              [ -n "$(find "${artifact}" -type f -name '*.tar.gz' -size +0c -print -quit)" ]; then
@@ -40,7 +44,10 @@ backup_component() {
         printf '%s\n' "${output}" >&2
         echo "Backup failed or artifact is empty: ${component}" >&2
     fi
-    BACKUP_RESULTS+=("$(jq -cn --arg component "${component}" --arg status "${status}" --arg file "${artifact}" '{component:$component,status:$status,file:$file}')")
+    BACKUP_RESULTS+=("$(jq -cn --arg component "${component}" --arg status "${status}" \
+        --arg file "${artifact}" --arg digest "$checksum" '
+        {component:$component,status:$status,file:$file} +
+        (if $digest == "" then {} else {sha256:$digest} end)')")
 }
 
 backup_component postgres postgres_backup.sh 0

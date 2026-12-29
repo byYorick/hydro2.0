@@ -3,6 +3,7 @@
 # Восстанавливает Laravel из ZIP архива
 
 set -euo pipefail
+umask 077
 
 # Цвета для вывода
 RED='\033[0;31m'
@@ -81,7 +82,7 @@ fi
 
 # Временная директория для распаковки
 TEMP_DIR=$(mktemp -d)
-trap "rm -rf ${TEMP_DIR}" EXIT
+trap 'rm -rf "$TEMP_DIR"' EXIT
 
 log "Распаковка архива..."
 if unzip -q "${ARCHIVE_FILE}" -d "${TEMP_DIR}"; then
@@ -91,14 +92,14 @@ else
     exit 1
 fi
 
-# Восстановление .env
-if [ -f "${TEMP_DIR}/.env" ]; then
-    log "Восстановление .env файла..."
-    cp "${TEMP_DIR}/.env" "${LARAVEL_DIR}/.env"
-    log "✓ .env восстановлен"
-else
-    warning ".env файл не найден в архиве"
+# Не подменять ключ существующей базы сгенерированным.
+if ! awk -F= '/^APP_KEY=/ { count++; if ($2 ~ /[[:alnum:]]/) found=1 }
+    END { exit !(count == 1 && found) }' "$TEMP_DIR/.env"; then
+    error "В архиве отсутствует однозначный исходный APP_KEY"
+    exit 1
 fi
+install -m 0600 "$TEMP_DIR/.env" "$LARAVEL_DIR/.env"
+log "✓ .env восстановлен"
 
 # Восстановление storage/app/ota
 if [ -d "${TEMP_DIR}/storage/app/ota" ]; then
@@ -129,26 +130,7 @@ else
     warning "composer.lock не найден в архиве"
 fi
 
-# Генерация нового APP_KEY при необходимости
-if [ -f "${LARAVEL_DIR}/.env" ]; then
-    if ! grep -q "APP_KEY=" "${LARAVEL_DIR}/.env" || grep -q "APP_KEY=$" "${LARAVEL_DIR}/.env"; then
-        log "Генерация нового APP_KEY..."
-        cd "${LARAVEL_DIR}"
-        if command -v php &> /dev/null && [ -f "artisan" ]; then
-            php artisan key:generate --force 2>/dev/null || warning "Не удалось сгенерировать APP_KEY (возможно, требуется установка зависимостей)"
-        else
-            warning "PHP или artisan не найдены, пропускаем генерацию APP_KEY"
-        fi
-    fi
-fi
-
 log "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 log "Восстановление Laravel завершено успешно"
 log "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-log "Рекомендуется выполнить:"
-log "  cd ${LARAVEL_DIR}"
-log "  composer install"
-log "  php artisan migrate --force"
-log "  php artisan config:clear"
-log "  php artisan cache:clear"
-
+log "До запуска приложения сверьте конфигурацию, права и миграции выбранной версии."

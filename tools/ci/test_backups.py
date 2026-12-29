@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / 'backend/scripts/backup'
 
 
-class BackupContractsTest(unittest.TestCase):
+class BackupFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='hydro backup ')
         self.addCleanup(self.temp.cleanup)
@@ -57,6 +57,8 @@ exit 1
     def manifest(self):
         return json.loads(next((self.root / 'backups/full').glob('*/manifest.json')).read_text())
 
+
+class BackupContractsTest(BackupFixture):
     def test_application_backup_artifacts_and_private_permissions(self):
         result = self.run_backup()
         self.assertEqual(result.returncode, 0, result.stderr)

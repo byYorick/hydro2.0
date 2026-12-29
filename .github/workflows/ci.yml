@@ -710,6 +710,8 @@ jobs:
           python3 tools/ci/test_compose_configs.py
           python3 tools/ci/test_backups.py
           python3 tools/ci/test_postgres_restore.py
+          python3 tools/ci/test_full_restore.py
+          python3 tools/ci/test_wal_archive.py
 
   required:
     name: CI required
