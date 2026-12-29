@@ -77,8 +77,8 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: сохранить лимиты дозы и дать остановку насоса при отмене.
 - Решение: ADR-0007. Формула planner не меняется. Добавлены stop `run_pump duration_ms=0` и симуляция повтора/потолка.
-- Приёмка: planner-тесты и полный AE suite зелёные; mid-dose cancel публикует stop.
-- Статус: `done`. Исполнитель: `я`.
+- Приёмка: planner-тесты и полный AE suite зелёные; mid-dose cancel публикует stop и flow OFF.
+- Статус: `done`. Исполнитель: `я`. Разбор: `doc_ai/AE3_CORRECTION_PID_REVIEW.md`.
 
 ## Часть B. Система вне AE3
 
