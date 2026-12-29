@@ -279,6 +279,20 @@ class PythonIngestController extends Controller
                 return;
             }
 
+            // A delayed retry must still belong to the same actuator and channel.
+            if (in_array($command->cmd, ['enter_safe_mode', 'exit_safe_mode'], true)
+                && in_array($newStatus, [Command::STATUS_ACK, Command::STATUS_DONE], true)) {
+                $uid = $details['node_uid'] ?? null;
+                if (! is_string($uid) || $uid === '' || ! $command->zone_id
+                    || $command->channel !== 'system' || ($details['channel'] ?? null) !== 'system'
+                    || ! $command->node()->where('zone_id', $command->zone_id)->where('uid', $uid)->exists()) {
+                    Log::warning('commandAck: Safe mode target mismatch', ['cmd_id' => $data['cmd_id']]);
+                    $skipMessage = 'Command response target mismatch';
+
+                    return;
+                }
+            }
+
             $statusOrder = [
                 Command::STATUS_QUEUED => 0,
                 Command::STATUS_SENT => 2,

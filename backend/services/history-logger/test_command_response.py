@@ -516,3 +516,47 @@ async def test_emit_status_delivery_dropped_warning_for_ack_status():
         )
 
     assert mock_alert.await_args.kwargs["severity"] == "warning"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("current,incoming,cmd,uid,channel", [
+    ("DONE", "ACK", "state", "nd-1", "storage_state"),
+    ("DONE", "DONE", "state", "nd-1", "storage_state"),
+    ("ERROR", "DONE", "state", "nd-1", "storage_state"),
+    ("SENT", "DONE", "enter_safe_mode", "nd-other", "system"),
+    ("SENT", "DONE", "exit_safe_mode", "nd-1", "storage_state"),
+])
+async def test_stale_or_misattributed_response_has_no_side_effects(current, incoming, cmd, uid, channel):
+    from mqtt_handlers import handle_command_response
+
+    row = dict(status=current, zone_id=12, cmd=cmd, node_uid="nd-1", channel="system")
+    payload = json.dumps({
+        "cmd_id": "cmd-late", "status": incoming, "ts": 1737979200000,
+        "details": {"snapshot": {"pump_main": True}},
+    }).encode()
+    with patch("mqtt_handlers.fetch", AsyncMock(return_value=[row])), \
+         patch("mqtt_handlers.deliver_status_to_laravel", AsyncMock(return_value=_delivery_result(delivered=True))) as send, \
+         patch("mqtt_handlers.record_simulation_event", AsyncMock()) as record, \
+         patch("mqtt_handlers.create_zone_event", AsyncMock()) as snapshot, \
+         patch("chain_webhook.emit_execution_step", AsyncMock()) as webhook:
+        await handle_command_response(f"hydro/gh-1/zn-1/{uid}/{channel}/command_response", payload)
+    send.assert_not_awaited()
+    snapshot.assert_not_awaited()
+    record.assert_not_awaited()
+    webhook.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_matching_stop_done_after_ack_reaches_laravel():
+    from mqtt_handlers import handle_command_response
+    from common.command_status_queue import CommandStatus
+
+    row = dict(status="ACK", zone_id=12, cmd="enter_safe_mode", node_uid="nd-1", channel="system")
+    payload = json.dumps({"cmd_id": "stop", "status": "DONE", "ts": 1737979200000}).encode()
+    with patch("mqtt_handlers.fetch", AsyncMock(return_value=[row])), \
+         patch("mqtt_handlers.deliver_status_to_laravel", AsyncMock(return_value=_delivery_result(delivered=True))) as send, \
+         patch("mqtt_handlers.record_simulation_event", AsyncMock()), \
+         patch("chain_webhook.emit_execution_step", AsyncMock()):
+        await handle_command_response("hydro/gh-1/zn-1/nd-1/system/command_response", payload)
+    send.assert_awaited_once()
+    assert send.await_args.args[:2] == ("stop", CommandStatus.DONE)

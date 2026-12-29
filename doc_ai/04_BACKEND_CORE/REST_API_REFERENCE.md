@@ -515,6 +515,9 @@ Preset rules:
 Примечание по `POST /api/python/commands/ack`:
 - Терминальные статусы: `DONE`, `NO_EFFECT`, `ERROR`, `INVALID`, `BUSY`, `TIMEOUT`, `SEND_FAILED`.
 - Переходы из terminal в non-terminal запрещены (anti-rollback guard).
+- Для ACK и DONE команд enter_safe_mode и exit_safe_mode обязательны details.node_uid текущего узла в зоне команды и details.channel равный system. При несовпадении обработчик сохраняет прежний статус и возвращает HTTP 200 с сообщением `Command response target mismatch`. Это окончательный отказ без повтора.
+
+Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.
 
 ---
 

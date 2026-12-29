@@ -6,6 +6,7 @@ from .dependencies import snapshot
 import logging
 
 import chain_webhook
+from commands.constants import FINAL_COMMAND_STATUSES
 from common.command_status_queue import (
     deliver_status_to_laravel,
     emit_status_delivery_dropped_alert,
@@ -106,16 +107,15 @@ async def handle_command_response(topic: str, payload: bytes) -> None:
 
         deps.COMMAND_RESPONSE_RECEIVED.inc()
 
-        zone_id, cmd_name, existing_status = await _ensure_command_row_for_response(
+        command = await _ensure_command_row_for_response(
             cmd_id=cmd_id,
             node_uid=node_uid,
             channel=channel,
             normalized_status=normalized_status,
         )
-        # Если duplicate terminal response — метод выше сам выйдет; здесь проверяем признак
-        # (функция возвращает zone_id=None при дубликате terminal, но cmd_name=None не означает drop)
-        if zone_id == "__DEDUP__":  # sentinel: duplicate terminal status
+        if command is None:
             return
+        zone_id, cmd_name, existing_status = command
 
         try:
             details = normalize_command_response_details(data.get("details"))
@@ -226,13 +226,26 @@ async def _ensure_command_row_for_response(
     channel: str | None,
     normalized_status,
 ):
-    """Обеспечивает строку ``commands`` для cmd_id: insert stub если новая, detect terminal duplicates."""
+    """Return command context, or None to suppress stale or misattributed effects."""
     deps = _dependencies()
     zone_id = None
     cmd_name = None
     existing_status = None
     try:
-        existing_cmd = await deps.fetch("SELECT status, zone_id, cmd FROM commands WHERE cmd_id = $1", cmd_id)
+        existing_cmd = await deps.fetch(
+            """
+            SELECT c.status, c.zone_id, c.cmd, c.channel, n.uid AS node_uid
+            FROM commands c
+            LEFT JOIN nodes n ON n.id = c.node_id AND n.zone_id = c.zone_id
+            WHERE c.cmd_id = $1
+            LIMIT 2
+            """,
+            cmd_id,
+        )
+        if len(existing_cmd) > 1:
+            logger.error("[COMMAND_RESPONSE] Ambiguous cmd_id=%s", cmd_id)
+            deps.COMMAND_RESPONSE_ERROR.inc()
+            return None
         if not existing_cmd:
             node_id = None
             if node_uid:
@@ -280,14 +293,25 @@ async def _ensure_command_row_for_response(
             zone_id = existing_cmd[0].get("zone_id")
             cmd_name = existing_cmd[0].get("cmd")
             existing_status = str(existing_cmd[0].get("status") or "").strip().upper()
-            _terminal = ("DONE", "ERROR", "INVALID", "BUSY", "NO_EFFECT", "TIMEOUT", "SEND_FAILED")
-            if existing_status == normalized_status.value.upper() and existing_status in _terminal:
-                logger.debug(
-                    "[COMMAND_RESPONSE] Duplicate response for cmd_id=%s (status=%s already set), skipping",
-                    cmd_id,
-                    existing_status,
+            if cmd_name in {"enter_safe_mode", "exit_safe_mode"} and (
+                not node_uid or node_uid != existing_cmd[0].get("node_uid")
+                or channel != "system" or existing_cmd[0].get("channel") != channel
+            ):
+                logger.warning(
+                    "[COMMAND_RESPONSE] Target mismatch cmd_id=%s node_uid=%s channel=%s",
+                    cmd_id, node_uid, channel,
                 )
-                return "__DEDUP__", None, existing_status
+                deps.COMMAND_RESPONSE_ERROR.inc()
+                return None
+            if existing_status in FINAL_COMMAND_STATUSES or existing_status == "SEND_FAILED":
+                incoming = normalized_status.value
+                if incoming not in {existing_status, "ACK"}:
+                    logger.error(
+                        "[COMMAND_RESPONSE] Conflicting terminal result cmd_id=%s stored=%s received=%s",
+                        cmd_id, existing_status, incoming,
+                    )
+                    deps.COMMAND_RESPONSE_ERROR.inc()
+                return None
     except Exception as e:
         logger.warning(
             "[COMMAND_RESPONSE] Failed to ensure stub record for cmd_id=%s: %s",
