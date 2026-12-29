@@ -71,7 +71,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: регрессия после A1–A9.
 - Приёмка: pytest automation-engine на схеме после миграций. Без схемы пункт остаётся `blocked` с причиной.
-- Статус: `todo`. Исполнитель: `я`.
+- Статус: `done`. Исполнитель: `я`. Проверка: `pytest -q --timeout=120` на мигрированной `hydro_test` — `2055 passed`.
 
 ### A11. Переписать correction/PID целиком
 
