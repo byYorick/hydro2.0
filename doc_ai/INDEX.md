@@ -57,6 +57,7 @@
 - [Суточный контур](04_BACKEND_CORE/CROP_DAY_RUNTIME.md) — существующие crop-day функции и их владельцы.
 - [REST API](04_BACKEND_CORE/REST_API_REFERENCE.md) — endpoint-ы и авторизация.
 - [WebSocket/Reverb](11_WEBSOCKET_ARCHITECTURE.md) — realtime UI.
+- [План промышленного ввода и журнал стендовых проверок](08_SECURITY_AND_OPS/HYDRO_ROLLOUT.md).
 - [Backup/recovery](08_SECURITY_AND_OPS/BACKUP_AND_RECOVERY.md) и [runbooks](08_SECURITY_AND_OPS/RUNBOOKS.md).
 - [Проектные skills](10_AI_DEV_GUIDES/PROJECT_SKILLS.md) — каталог, источники и offline-проверка.
 - [Realhw test_node](13_TESTING/REALHW_TEST_NODE_AGENT_GUIDE.md) — MQTT 1884, отдельный контур.
