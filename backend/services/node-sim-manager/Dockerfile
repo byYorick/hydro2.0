@@ -10,4 +10,7 @@ COPY node-sim-manager /app
 
 ENV PYTHONUNBUFFERED=1
 
+RUN useradd --create-home --uid 10001 hydro
+USER hydro
+
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "9100"]

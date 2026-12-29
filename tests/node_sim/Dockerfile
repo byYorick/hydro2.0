@@ -13,6 +13,9 @@ COPY node_sim/ /app/node_sim/
 ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1
 
+RUN useradd --create-home --uid 10001 hydro
+USER hydro
+
 # По умолчанию запускаем симулятор
 # Команда может быть переопределена в docker-compose
 CMD ["python", "-m", "node_sim.cli", "run", "--config", "/app/config/sim.yaml"]

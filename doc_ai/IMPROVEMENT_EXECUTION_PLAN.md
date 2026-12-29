@@ -102,15 +102,31 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 ### B4. Подпись NodeConfig
 
-- Цель: history-logger подписывает конфиг, прошивка проверяет `sig`, если она есть.
-- Приёмка: host-тест `test_config_signature` и тест wire history-logger. Обязательность подписи и проверка на узле — чеклист.
-- Статус: `done` в коде. Исполнитель: `я`. Железо: `doc_ai/HARDWARE_PRODUCTION_CHECKLIST.md`.
+- Цель: подпись покрывает весь JSON конфига, а не только `node_id|version|ts`.
+- Приёмка: tamper channels ломает HMAC; после первой подписи unsigned отвергается; меньший `ts` отвергается.
+- Статус: `done`. Исполнитель: `я`.
 
 ### B5. Разбор nightly Trivy
 
-- Цель: понять красный security scan.
-- Решение: run #324 сканировал `4f7ab2c5`. На текущем lock `laravel/framework` v12.78.0 и `ws` 8.23.4 уже выше исправленных версий. Повторный scan текущего `main` — чеклист.
-- Статус: `done` как разбор. Исполнитель: `я`.
+- Цель: прогнать scan текущего дерева и закрыть находки.
+- Решение: filesystem HIGH/CRITICAL на lock-файлах чистый. Config scan: Python-образы переведены на `USER hydro`. Laravel, Timescale и Docker-socket test images остаются в `.trivyignore.yaml` с причиной.
+- Статус: `done`. Исполнитель: `я`.
+
+### B9. Stop `run_pump duration_ms=0` на всех узлах с этой командой
+
+- Цель: ph, ec, pump и irrig принимают stop, в том числе при E-STOP, и не оставляют дозу без terminal.
+- Статус: `done`. Исполнитель: `я`.
+
+### B10. Убрать подпись команд в Laravel
+
+- Цель: Laravel не читает `node_secret` ради подписи, которую history-logger всё равно пересчитывает.
+- Статус: `done`. Исполнитель: `я`.
+
+### B11. Android provisioning
+
+- Цель: клиент совпадает с `POST /wifi/connect`.
+- Решение: код уже отправляет этот контракт. Устаревшая строка в `ANDROID_APP_ARCH.md` исправлена. Железо — чеклист.
+- Статус: `done`. Исполнитель: `я`.
 
 ### B6. Realhw E-STOP и полив
 
@@ -135,4 +151,4 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 Параллельно Codex: B1, B2, B3, B8. Эти пункты не трогают `ae3lite`.
 
-B4–B7 и A11 не исполняются, пока блокер не снят.
+B1, B2, B3 и B8 остаются у Codex. B4, B5, B9, B10 и B11 закрыты в коде. Живое железо и production MQTT — чеклист.

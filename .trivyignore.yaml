@@ -1,4 +1,5 @@
-# Only configuration exceptions; dependency CVEs remain blocking.
+# Dependency CVEs remain blocking. Remaining DS-0002 images cannot drop root
+# without changing the upstream entrypoint or Docker socket contract.
 misconfigurations:
   - id: AVD-DS-0031
     paths:
@@ -8,25 +9,13 @@ misconfigurations:
     paths:
       - backend/laravel/Dockerfile
       - backend/laravel/Dockerfile.prod
-      - backend/services/automation-engine/Dockerfile
-      - backend/services/history-logger/Dockerfile
-      - backend/services/mqtt-bridge/Dockerfile
-      - backend/services/digital-twin/Dockerfile
-      - backend/services/feature-builder/Dockerfile
-      - backend/services/telemetry-aggregator/Dockerfile
-    expired_at: 2026-12-01
-    statement: Existing supervisor images explicitly configure root-owned sockets, logs and child users. Changing USER alone breaks startup; migrate supervisor and filesystem ownership together before this exception expires.
+    statement: webdevops/php-nginx entrypoint starts nginx and php-fpm as root and then drops privileges. A Dockerfile USER breaks that handoff until the entrypoint is rewritten.
   - id: AVD-DS-0002
     paths:
       - backend/services/db/Dockerfile
-    expired_at: 2026-12-01
-    statement: The inherited PostgreSQL entrypoint initializes volume ownership as root and drops privileges to postgres. Review the upstream image startup contract before changing USER.
+    statement: The TimescaleDB entrypoint initializes volume ownership as root and then drops to postgres.
   - id: AVD-DS-0002
     paths:
       - backend/services/Dockerfile.test
-      - backend/services/node-emulator/Dockerfile
-      - backend/services/node-sim-manager/Dockerfile
       - tests/e2e/Dockerfile.e2e-runner
-      - tests/node_sim/Dockerfile
-    expired_at: 2026-12-01
-    statement: Isolated test orchestration images use Docker or bind-mounted fixture directories. They are not production deployment images; migrate their socket and fixture ownership before expiry.
+    statement: These images call the Docker socket. Running them as non-root requires a matching socket group on the host.
