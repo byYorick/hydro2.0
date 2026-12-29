@@ -12,6 +12,38 @@ class QueueContractMigrationRollbackTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_inbox_rollback_protects_received_messages(): void
+    {
+        $migration = require database_path('migrations/2026_11_20_100000_create_mqtt_inbox.php');
+        DB::table('mqtt_inbox')->insert([
+            'message_key' => hash('sha256', 'receipt'),
+            'topic' => 'hydro/test/zone/node/system/event',
+            'payload' => '{}',
+            'outcome' => 'rejected',
+        ]);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Cannot discard the MQTT inbox during rollback');
+        $migration->down();
+    }
+
+    public function test_empty_inbox_rollback_restores_previous_status_checks(): void
+    {
+        $migration = require database_path('migrations/2026_11_20_100000_create_mqtt_inbox.php');
+        $migration->down();
+        foreach (['pending_status_updates', 'pending_status_updates_dlq'] as $table) {
+            $this->assertInsertFailsWithCheckConstraint(function () use ($table): void {
+                DB::table($table)->insert([
+                    'cmd_id' => 'rollback-timeout',
+                    'status' => 'TIMEOUT',
+                    'details' => '{}',
+                    'retry_count' => 1,
+                    'max_attempts' => 10,
+                    'last_error' => 'rollback test',
+                ]);
+            });
+        }
+    }
+
     public function test_queue_contract_migration_down_restores_guard_constraints(): void
     {
         $migration = require database_path('migrations/2026_02_11_041506_add_queue_contract_checks.php');

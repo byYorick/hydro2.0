@@ -25,16 +25,15 @@ from common.mqtt import get_mqtt_client
 from common.redis_queue import TelemetryQueue, close_redis_client
 from common.service_logs import send_service_log
 from common.trace_context import clear_trace_id, set_trace_id_from_headers
+from handlers.inbox import receive as receive_critical_message
 from ingest_routes import router as ingest_router
 from metrics import initialize_counter_series
 from mqtt_handlers import (
-    handle_command_response,
     handle_config_report,
     handle_diagnostics,
     handle_error,
     handle_heartbeat,
     handle_lwt,
-    handle_node_event,
     handle_node_hello,
     handle_status,
     handle_time_request,
@@ -89,8 +88,8 @@ async def lifespan(app: FastAPI):
     await subscribe("hydro/node_hello", handle_node_hello)
     await subscribe("hydro/+/+/+/node_hello", handle_node_hello)
     await subscribe("hydro/+/+/+/config_report", handle_config_report)
-    await subscribe("hydro/+/+/+/+/command_response", handle_command_response)
-    await subscribe("hydro/+/+/+/+/event", handle_node_event)
+    await subscribe("hydro/+/+/+/+/command_response", receive_critical_message, ack_after_handler=True)
+    await subscribe("hydro/+/+/+/+/event", receive_critical_message, ack_after_handler=True)
     await subscribe("hydro/time/request", handle_time_request)
 
     await mqtt.start()

@@ -1,4 +1,6 @@
 import asyncio
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 import inspect
 import json
 import logging
@@ -166,7 +168,33 @@ def _pool_acquire_kwargs() -> dict[str, float]:
     return {"timeout": timeout}
 
 
+_transaction = ContextVar("hydro_db_transaction", default=None)
+
+
+@asynccontextmanager
+async def transaction():
+    """Bind execute/fetch helpers to one connection for this task only."""
+    if _transaction.get() is not None:
+        raise RuntimeError("Nested common.db transaction")
+    pool = await get_pool()
+    async with pool.acquire(**_pool_acquire_kwargs()) as conn:
+        async with conn.transaction():
+            token = _transaction.set((asyncio.current_task(), conn))
+            try:
+                yield conn
+            finally:
+                _transaction.reset(token)
+
+
 async def _run_query(operation: str, query: str, *args: Any):
+    bound = _transaction.get()
+    if bound is not None:
+        task, conn = bound
+        if task is not asyncio.current_task():
+            raise RuntimeError("Database transaction cannot cross task boundaries")
+        # Never reconnect or partially replay a failed transaction.
+        return await getattr(conn, operation)(query, *args)
+
     pool = await get_pool()
     acquire_kwargs = _pool_acquire_kwargs()
 

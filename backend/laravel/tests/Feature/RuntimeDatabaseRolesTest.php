@@ -20,6 +20,13 @@ class RuntimeDatabaseRolesTest extends TestCase
 
     public function test_runtime_services_have_separate_write_capabilities(): void
     {
+        foreach (['SELECT', 'INSERT', 'UPDATE'] as $permission) {
+            $this->assertTrue($this->allowed('hl', 'mqtt_inbox', $permission));
+        }
+        $this->assertFalse($this->allowed('hl', 'mqtt_inbox', 'DELETE'));
+        foreach (['ae', 'bridge', 'aggregator'] as $role) {
+            $this->assertFalse($this->allowed($role, 'mqtt_inbox', 'SELECT,INSERT,UPDATE,DELETE'));
+        }
         $this->assertTrue($this->allowed('hl', 'commands', 'INSERT'));
         $this->assertTrue($this->allowed('hl', 'zone_estop_sources', 'SELECT'));
         $this->assertFalse($this->allowed('hl', 'zone_estop_sources', 'INSERT,UPDATE,DELETE'));

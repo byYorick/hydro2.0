@@ -45,7 +45,7 @@ def _dependencies():
     )
 
 
-async def handle_node_event(topic: str, payload: bytes) -> None:
+async def handle_node_event(topic: str, payload: bytes, *, durable: bool = False) -> str:
     """Обработчик channel-level event сообщений от узлов ESP32."""
     deps = _dependencies()
     try:
@@ -56,7 +56,7 @@ async def handle_node_event(topic: str, payload: bytes) -> None:
         if not data or not isinstance(data, dict):
             logger.warning("[NODE_EVENT] Invalid JSON in event from topic %s", topic)
             deps.NODE_EVENT_ERROR.labels(reason="invalid_json").inc()
-            return
+            return "rejected"
 
         apply_trace_context(data, fallback_keys=("trace_id", "event_id", "cmd_id"))
 
@@ -82,7 +82,7 @@ async def handle_node_event(topic: str, payload: bytes) -> None:
                 event_code,
             )
             deps.NODE_EVENT_ERROR.labels(reason="zone_not_resolved").inc()
-            return
+            return "uncertain"
 
         details = normalize_node_event_payload(
             topic=topic,
@@ -131,9 +131,13 @@ async def handle_node_event(topic: str, payload: bytes) -> None:
             channel,
             event_type,
         )
+        return "applied" if inserted else "ignored"
     except Exception:
         deps.NODE_EVENT_ERROR.labels(reason="handler_exception").inc()
         logger.exception("[NODE_EVENT] Unexpected error while handling event topic %s", topic)
+        if durable:
+            raise
+        return "uncertain"
     finally:
         clear_trace_id()
 

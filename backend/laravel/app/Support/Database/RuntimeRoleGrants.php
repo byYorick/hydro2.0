@@ -11,7 +11,9 @@ final class RuntimeRoleGrants
 {
     public const PROFILES = [
         'hl' => [
-            'read' => 'ae_zone_leases commands greenhouses grow_cycle_phases grow_cycles node_channels nodes sensor_calibrations sensors telemetry_last telemetry_samples zones zone_simulations alerts zone_events zone_estop_sources pending_alerts pending_alerts_dlq pending_status_updates pending_status_updates_dlq unassigned_node_errors',
+            'insert' => 'mqtt_inbox',
+            'update' => 'mqtt_inbox',
+            'read' => 'mqtt_inbox ae_zone_leases commands greenhouses grow_cycle_phases grow_cycles node_channels nodes sensor_calibrations sensors telemetry_last telemetry_samples zones zone_simulations alerts zone_events zone_estop_sources pending_alerts pending_alerts_dlq pending_status_updates pending_status_updates_dlq unassigned_node_errors',
             'write' => 'commands node_channels nodes sensor_calibrations sensors telemetry_last telemetry_samples simulation_events ai_logs zone_events pending_alerts pending_alerts_dlq pending_status_updates pending_status_updates_dlq unassigned_node_errors',
         ],
         'ae' => [

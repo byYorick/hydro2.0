@@ -178,10 +178,10 @@ class MqttClient:
         def on_message(client, userdata, msg):
             generation = getattr(self, "_connection_generation", 0)
             if ack_after_handler and msg.qos == 0:
-                logger.warning("Durable telemetry requires QoS 1; rejecting QoS 0 on %s", msg.topic)
+                logger.warning("Durable ingress requires QoS 1; rejecting QoS 0 on %s", msg.topic)
                 _notify_async_handler_error(
                     getattr(handler, "__name__", "telemetry"), msg.topic,
-                    ValueError("QoS 0 is outside the durable telemetry contract"),
+                    ValueError("QoS 0 is outside the durable ingress contract"),
                 )
                 return
 
