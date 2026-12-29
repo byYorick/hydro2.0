@@ -16,6 +16,7 @@
 #include "node_command_id.h"
 #include "cJSON.h"
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -170,6 +171,13 @@ void node_command_handler_init_builtin_handlers(void);
  * не происходил в горячем пути обработки каждой входящей команды.
  */
 void node_command_handler_invalidate_secret_cache(void);
+
+/**
+ * @brief Скопировать node_secret из RAM-кэша команд.
+ *
+ * Не читает NodeConfig и не кладёт 4 КБ на стек MQTT-задачи.
+ */
+esp_err_t node_command_handler_copy_node_secret(char *secret_out, size_t secret_size);
 
 #ifdef __cplusplus
 }

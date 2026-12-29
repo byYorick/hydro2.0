@@ -484,6 +484,11 @@ static esp_err_t get_node_secret(char *secret_out, size_t secret_size) {
     return result;
 }
 
+esp_err_t node_command_handler_copy_node_secret(char *secret_out, size_t secret_size)
+{
+    return get_node_secret(secret_out, secret_size);
+}
+
 /**
  * @brief Проверить, разрешен ли legacy режим без HMAC (через кэш).
  */

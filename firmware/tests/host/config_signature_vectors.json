@@ -1,0 +1,8 @@
+{
+  "secret": "node-secret-32-bytes-padding!!!!",
+  "node_id": "nd-ph-1",
+  "version": 3,
+  "ts": 1737355500,
+  "payload": "nd-ph-1|3|1737355500",
+  "sig": "02131695078dd8fb9e43a48fb3ba94a025cc8e062dd00363365acf4ad7abba23"
+}

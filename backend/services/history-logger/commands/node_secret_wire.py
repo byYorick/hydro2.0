@@ -110,14 +110,19 @@ def prepare_node_config_for_mqtt(
         from fastapi import HTTPException
         raise HTTPException(status_code=503, detail="Node secret wrapping is not configured")
     if secret:
-        import hashlib
-        import hmac
         import time
 
-        version = config.get("version") or 1
+        from commands.config_signature import sign_node_config
+
+        raw_version = config.get("version")
+        version = int(raw_version) if raw_version is not None else 1
         timestamp = int(time.time())
         node_id = str(config.get("node_id") or node_uid)
-        payload = f"{node_id}|{version}|{timestamp}"
         config["ts"] = timestamp
-        config["sig"] = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        config["sig"] = sign_node_config(
+            secret=secret,
+            node_id=node_id,
+            version=version,
+            ts=timestamp,
+        )
     return config
