@@ -163,7 +163,8 @@ class StageFlowSafety:
             event_types=("EMERGENCY_STOP_ACTIVATED",),
             max_age_sec=86400,  # config-literal: one-day ESTOP replay window
         )
-        if not isinstance(event, Mapping):
+        latch_active = await self._read_active_estop_latch(task=task)
+        if not isinstance(event, Mapping) and not latch_active:
             return
 
         probe_error: str | None = None
@@ -196,6 +197,23 @@ class StageFlowSafety:
             else "Физический E-Stop активирован; автоматика не продолжает stage после аварийного стопа"
         )
         raise TaskExecutionError("emergency_stop_activated", detail)
+
+    async def _read_active_estop_latch(self, *, task: Any) -> bool:
+        """Активная защёлка E-STOP останавливает stage даже без storage_state события.
+
+        Нет метода у monitor (unit-fake) — не меняем прежний путь по событию.
+        Ошибка чтения в runtime — fail-closed.
+        """
+        reader = getattr(self._ports.runtime_monitor(), "read_active_estop_latch", None)
+        if not callable(reader):
+            return False
+        try:
+            return bool(await reader(zone_id=int(getattr(task, "zone_id", 0) or 0)))
+        except Exception as exc:
+            raise TaskExecutionError(
+                "emergency_stop_activated",
+                "Не удалось проверить защёлку E-STOP; stage остановлен fail-closed",
+            ) from exc
 
     async def check_solution_change_abort(
         self,

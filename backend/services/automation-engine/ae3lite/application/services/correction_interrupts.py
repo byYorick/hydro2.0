@@ -25,6 +25,7 @@ class CorrectionInterruptsPorts:
     log_correction_event: Callable[..., Awaitable[Any]]
     probe_irr_state: Callable[[], Any]
     read_recent_storage_event: Callable[[], Any]
+    read_active_estop_latch: Callable[[], Any]
     reconciled_estop_event_ids: Callable[[], Any]
     record_deadline_target_outcome: Callable[[], Any]
     remaining_stage_time_sec: Callable[[], Any]
@@ -58,7 +59,17 @@ class CorrectionInterrupts:
             event_types=("EMERGENCY_STOP_ACTIVATED",),
             max_age_sec=86400,  # config-literal: one-day ESTOP replay window
         )
-        if not isinstance(estop_event, Mapping):
+        latch_active = False
+        latch_reader = self._ports.read_active_estop_latch()
+        if callable(latch_reader):
+            try:
+                latch_active = bool(await latch_reader(zone_id=int(getattr(task, "zone_id", 0) or 0)))
+            except Exception as exc:
+                raise TaskExecutionError(
+                    "emergency_stop_activated",
+                    "Не удалось проверить защёлку E-STOP во время коррекции",
+                ) from exc
+        if not isinstance(estop_event, Mapping) and not latch_active:
             return None
 
         estop_event_id = int(estop_event.get("event_id") or 0)

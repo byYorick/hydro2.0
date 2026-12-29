@@ -153,3 +153,22 @@ class RuntimeMonitorEvents:
             "sample_age_sec": age_sec,
             "is_stale": bool((age_sec or 0.0) > max(0, int(max_age_sec))),
         }
+
+    async def read_active_estop_latch(self, *, zone_id: int) -> bool:
+        """True, если хотя бы один источник E-STOP зоны ещё активен.
+
+        Ошибка чтения не глотается: вызывающий обязан трактовать её fail-closed.
+        """
+        pool = await self._ports.global_get_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT 1
+                FROM zone_estop_sources
+                WHERE zone_id = $1
+                  AND active
+                LIMIT 1
+                """,
+                int(zone_id),
+            )
+        return row is not None

@@ -364,6 +364,7 @@ class CorrectionHandler(BaseStageHandler):
                 log_correction_event=lambda *args, **kwargs: self._log_correction_event(*args, **kwargs),
                 probe_irr_state=lambda: self._probe_irr_state,
                 read_recent_storage_event=lambda: self._read_recent_storage_event,
+                read_active_estop_latch=lambda: getattr(self._runtime_monitor, "read_active_estop_latch", None),
                 reconciled_estop_event_ids=lambda: self._reconciled_estop_event_ids,
                 record_deadline_target_outcome=lambda: self._record_deadline_target_outcome,
                 remaining_stage_time_sec=lambda: self._remaining_stage_time_sec,

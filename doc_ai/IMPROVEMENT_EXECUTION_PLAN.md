@@ -34,7 +34,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: активная защёлка останавливает check-стадию и коррекцию, даже если событие `storage_state` не прочиталось. Ошибка чтения — fail-closed.
 - Приёмка: unit-тесты latch, ошибки чтения и неактивной защёлки. Probe по-прежнему не продолжает stage после E-STOP.
-- Статус: `todo`
+- Статус: `done`. Проверка: `pytest -q tests/unit/test_ae3lite_estop_latch.py` и существующие estop handler-тесты.
 
 ### A5. Один TopologyRegistry на runtime
 

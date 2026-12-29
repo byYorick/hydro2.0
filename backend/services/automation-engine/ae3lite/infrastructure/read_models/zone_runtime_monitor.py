@@ -241,3 +241,6 @@ class PgZoneRuntimeMonitor:
         return await self._runtime_monitor_events.read_latest_zone_event(
             zone_id=zone_id, event_types=event_types, max_age_sec=max_age_sec, since_ts=since_ts, channel=channel
         )
+
+    async def read_active_estop_latch(self, *, zone_id: int) -> bool:
+        return await self._runtime_monitor_events.read_active_estop_latch(zone_id=zone_id)
