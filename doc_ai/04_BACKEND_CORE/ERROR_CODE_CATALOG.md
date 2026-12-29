@@ -221,6 +221,7 @@ make i18n-catalog-check   # включает audit_phase4_i18n_coverage.py
 | --- | --- | --- | --- |
 | `ae3_complete_transition_failed` | `ae3_execution` | CAS-промах при переводе task в `completed` | `Не удалось финализировать задачу AE3 (несовместимая ревизия состояния).` |
 | `ae3_transition_apply_failed` | `ae3_execution` | `WorkflowRouter` не смог применить `StageOutcome.transition` через `update_stage` | `Не удалось зафиксировать переход между этапами автоматики.` |
+| `ae3_transition_not_in_graph` | `ae3_execution` | `next_stage` отсутствует среди разрешённых рёбер канонической topology | `Переход этапа автоматики отклонён: его нет в графе workflow.` |
 | `ae3_poll_apply_failed` | `ae3_execution` | Аналогично, для `StageOutcome.poll` | `Не удалось зарегистрировать повторный опрос этапа автоматики.` |
 | `ae3_correction_apply_failed` | `ae3_execution` | Аналогично, для `StageOutcome.enter_correction` | `Не удалось войти в окно коррекции.` |
 | `ae3_task_running_transition_failed` | `ae3_execution` | Не удалось перевести claimed→running | `Не удалось активировать задачу AE3 для выполнения.` |

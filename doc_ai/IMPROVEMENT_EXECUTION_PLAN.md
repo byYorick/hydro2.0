@@ -47,7 +47,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: `WorkflowRouter` отклоняет `next_stage`, которого нет среди разрешённых рёбер текущей topology.
 - Приёмка: неизвестный переход даёт fail-closed, известные сценарии two_tank не меняются.
-- Статус: `todo`. Исполнитель: `я`.
+- Статус: `done`. Исполнитель: `я`. Проверка: полный AE suite `2055 passed`, включая integration.
 
 ### A7. Единый путь терминального завершения ready
 

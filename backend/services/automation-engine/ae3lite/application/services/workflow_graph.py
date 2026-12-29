@@ -199,3 +199,36 @@ def assert_topology_graph(topology: str) -> None:
 
 def hydraulic_topologies() -> Iterable[str]:
     return ("two_tank", "two_tank_drip_substrate_trays", "single_tank")
+
+
+_CANONICAL_TOPOLOGIES = frozenset(
+    {
+        "two_tank",
+        "two_tank_drip_substrate_trays",
+        "single_tank",
+        "generic_cycle_start",
+        "lighting_tick",
+    }
+)
+
+
+def is_allowed_transition(topology: str, from_stage: str, to_stage: str) -> bool:
+    """Разрешён ли переход для канонической topology.
+
+    Повтор той же стадии разрешён: handlers используют его как retry.
+    Неизвестная topology не проверяется этим каталогом.
+    """
+    normalized = str(topology or "").strip().lower()
+    if normalized not in _CANONICAL_TOPOLOGIES:
+        return True
+    source = str(from_stage or "").strip()
+    target = str(to_stage or "").strip()
+    if not source or not target:
+        return False
+    if source == target:
+        return True
+    registry = default_topology_registry()
+    if not registry.has_topology(normalized):
+        return True
+    edges = set(workflow_edges(normalized, registry.stages(normalized)))
+    return (source, target) in edges

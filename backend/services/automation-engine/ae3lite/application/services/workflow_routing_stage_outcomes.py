@@ -126,6 +126,13 @@ class WorkflowRoutingStageOutcomes:
             )
 
         topology = task.topology
+        from ae3lite.application.services.workflow_graph import is_allowed_transition
+
+        if not is_allowed_transition(str(topology or ""), str(task.current_stage or ""), str(next_stage)):
+            raise TaskExecutionError(
+                "ae3_transition_not_in_graph",
+                f"Переход {task.current_stage} -> {next_stage} отсутствует в графе topology {topology}",
+            )
         next_def = self._ports.registry().get(topology, next_stage)
         # Audit F8: same-stage transitions are intentional — handlers like
         # ``CorrectionHandler._interrupt_for_imminent_retry_then_probe_deadline``
