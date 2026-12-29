@@ -16,7 +16,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: characterization до изменения логики.
 - Приёмка: unit-тесты DONE-only, fail-safe flow-path, пропуска mid-dose и `TopologyRegistry.validate` зелёные.
-- Статус: `todo`
+- Статус: `done`. Проверка: `pytest -q tests/unit/test_ae3lite_characterization_safety.py` — 14 passed.
 
 ### A2. Сделать граф workflow проверяемым
 
