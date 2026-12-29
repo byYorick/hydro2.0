@@ -65,7 +65,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: защищённый контракт recovery совпадает с кодом после A3 и A4.
 - Приёмка: в `ae3lite.md` описаны cancelled fail-safe и проверка защёлки E-STOP.
-- Статус: `todo`. Исполнитель: `я`. Защищённый контракт AE3 остаётся у исполнителя ядра.
+- Статус: `done`. Исполнитель: `я`. Обновлены `ae3lite.md` §5.4 пункты 7 и 12.
 
 ### A10. Полный AE suite на hydro_test
 
