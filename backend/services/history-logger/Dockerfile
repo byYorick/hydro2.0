@@ -35,8 +35,4 @@ COPY history-logger/supervisor.conf /etc/supervisor/conf.d/history-logger.conf
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-RUN useradd --create-home --uid 10001 hydro \
-    && chown -R hydro:hydro /app /var/log/supervisor /var/run /etc/supervisor
-USER hydro
-
 CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/supervisord.conf", "-n"]

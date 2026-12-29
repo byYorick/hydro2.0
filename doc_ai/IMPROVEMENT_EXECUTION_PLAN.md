@@ -109,7 +109,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 ### B5. Разбор nightly Trivy
 
 - Цель: прогнать scan текущего дерева и закрыть находки.
-- Решение: filesystem HIGH/CRITICAL на lock-файлах чистый. Config scan: Python-образы переведены на `USER hydro`. Laravel, Timescale и Docker-socket test images остаются в `.trivyignore.yaml` с причиной.
+- Решение: filesystem HIGH/CRITICAL на lock-файлах чистый. Перевод Python-образов на `USER hydro` откатан: runtime на bind-mount и root-owned volumes не был проверен. Исключения DS-0002 возвращены с этой причиной.
 - Статус: `done`. Исполнитель: `я`.
 
 ### B9. Stop `run_pump duration_ms=0` на всех узлах с этой командой

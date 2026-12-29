@@ -1,5 +1,6 @@
-# Dependency CVEs remain blocking. Remaining DS-0002 images cannot drop root
-# without changing the upstream entrypoint or Docker socket contract.
+# Dependency CVEs remain blocking.
+# Python images stay root: non-root runtime was not verified against bind mounts,
+# root-owned volumes, and supervisord user switching.
 misconfigurations:
   - id: AVD-DS-0031
     paths:
@@ -9,13 +10,16 @@ misconfigurations:
     paths:
       - backend/laravel/Dockerfile
       - backend/laravel/Dockerfile.prod
-    statement: webdevops/php-nginx entrypoint starts nginx and php-fpm as root and then drops privileges. A Dockerfile USER breaks that handoff until the entrypoint is rewritten.
-  - id: AVD-DS-0002
-    paths:
+      - backend/services/automation-engine/Dockerfile
+      - backend/services/history-logger/Dockerfile
+      - backend/services/mqtt-bridge/Dockerfile
+      - backend/services/digital-twin/Dockerfile
+      - backend/services/feature-builder/Dockerfile
+      - backend/services/telemetry-aggregator/Dockerfile
       - backend/services/db/Dockerfile
-    statement: The TimescaleDB entrypoint initializes volume ownership as root and then drops to postgres.
-  - id: AVD-DS-0002
-    paths:
       - backend/services/Dockerfile.test
+      - backend/services/node-emulator/Dockerfile
+      - backend/services/node-sim-manager/Dockerfile
       - tests/e2e/Dockerfile.e2e-runner
-    statement: These images call the Docker socket. Running them as non-root requires a matching socket group on the host.
+      - tests/node_sim/Dockerfile
+    statement: These images still start as root. Supervisor, php-nginx, Timescale entrypoint, bind-mounted dev code, and Docker socket access were not proven safe under a non-root USER. Do not switch USER until each image is built and started against its volumes.

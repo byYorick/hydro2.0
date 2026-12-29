@@ -338,10 +338,16 @@ static void node_config_handler_process_internal(
             if (node_command_handler_copy_node_secret(secret, sizeof(secret)) != ESP_OK) {
                 secret[0] = '\0';
             }
-            char *signed_json = (char *)malloc((size_t)data_len + 2);
-            bool ok = signed_json != NULL &&
-                      config_signature_verify_published(data, data_len, secret, signed_json, (size_t)data_len + 2);
-            free(signed_json);
+            /* Первая выдача: секрета ещё нет, подпись проверить нельзя. Не запирать узел. */
+            bool ok = true;
+            if (secret[0] != '\0') {
+                char *signed_json = (char *)malloc((size_t)data_len + 2);
+                ok = signed_json != NULL &&
+                     config_signature_verify_published(data, data_len, secret, signed_json, (size_t)data_len + 2);
+                free(signed_json);
+            } else if (required) {
+                ok = false;
+            }
             int64_t ts = cJSON_IsNumber(ts_item) ? (int64_t)ts_item->valuedouble : 0;
             int64_t last_ts = 0;
             bool has_last = config_storage_get_config_ts(&last_ts);
