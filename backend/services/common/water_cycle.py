@@ -1,14 +1,12 @@
 """
-Water Cycle Engine - управление циркуляцией и сменой воды.
-Реализует логику замкнутого контура и плановой смены раствора.
+Состояние водного цикла и расчёт рециркуляции без отправки команд.
+Команды на узлы публикует только history-logger через POST /commands.
 Контракт водного контура: doc_ai/06_DOMAIN_ZONES_RECIPES/WATER_FLOW_ENGINE.md.
 """
 import logging
 from typing import Optional, Dict, Any, List, Tuple
 from datetime import datetime, timedelta
-from .db import fetch, execute, create_zone_event
-from .alerts import create_alert, AlertSource, AlertCode
-from .water_flow import check_water_level, check_flow, execute_fill_mode, execute_drain_mode
+from .db import fetch, execute
 from .pump_safety import can_run_pump, check_pump_stuck_on
 
 logger = logging.getLogger(__name__)
@@ -224,12 +222,11 @@ def in_schedule_window(now: datetime, schedule: List[Dict[str, str]]) -> bool:
 
 async def tick_recirculation(
     zone_id: int,
-    mqtt_client: Any,  # MqttClient
-    gh_uid: str,
-    now: Optional[datetime] = None
+    *,
+    now: Optional[datetime] = None,
 ) -> Optional[Dict[str, Any]]:
     """
-    Проверка и управление циркуляцией с учётом NC-насоса.
+    Рассчитать желаемое состояние реле с учётом NC-насоса.
     
     Для NC-насоса (normaly-closed relay):
     - В норме насос ON (реле закрыто, контакты замкнуты)
@@ -238,8 +235,6 @@ async def tick_recirculation(
     
     Args:
         zone_id: ID зоны
-        mqtt_client: MQTT клиент для отправки команд
-        gh_uid: UID теплицы
         now: Текущее время (опционально)
     
     Returns:
@@ -493,186 +488,3 @@ async def check_water_change_required(zone_id: int) -> Tuple[bool, Optional[str]
                         return True, f"EC drift {ec_drift_percent:.1f}% >= {ec_drift_threshold}%"
     
     return False, None
-
-
-async def execute_water_change(
-    zone_id: int,
-    mqtt_client: Any,  # MqttClient
-    gh_uid: str
-) -> Dict[str, Any]:
-    """
-    Выполнить смену воды для зоны.
-    
-    Алгоритм:
-    1. WATER_CHANGE_DRAIN - осознанно выключаем recirc-насос, запускаем drain
-    2. WATER_CHANGE_FILL - запускаем fill
-    3. WATER_CHANGE_STABILIZE - ждём стабилизации, фиксируем параметры
-    4. NORMAL_RECIRC - возвращаем зону в нормальный режим
-    
-    Args:
-        zone_id: ID зоны
-        mqtt_client: MQTT клиент для отправки команд
-        gh_uid: UID теплицы
-    
-    Returns:
-        Результат выполнения смены воды
-    """
-    current_state = await get_zone_water_state(zone_id)
-    
-    if current_state == WATER_STATE_NORMAL_RECIRC:
-        # Начинаем смену воды
-        await set_zone_water_state(zone_id, WATER_STATE_WATER_CHANGE_DRAIN)
-        await create_zone_event(
-            zone_id,
-            'WATER_CHANGE_STARTED',
-            {
-                'zone_id': zone_id,
-                'start_time': datetime.utcnow().isoformat()
-            }
-        )
-        # После изменения состояния перечитываем его для следующего блока
-        current_state = WATER_STATE_WATER_CHANGE_DRAIN
-    
-    if current_state == WATER_STATE_WATER_CHANGE_DRAIN:
-        # Выключаем recirc-насос (для NC - размыкаем реле)
-        # Получаем узлы рециркуляции
-        rows = await fetch(
-            """
-            SELECT n.id, n.uid, n.type, nc.channel
-            FROM nodes n
-            LEFT JOIN node_channels nc ON nc.node_id = n.id
-            WHERE n.zone_id = $1 
-              AND (n.type = 'recirculation' OR nc.channel = 'pump_recirc')
-            LIMIT 1
-            """,
-            zone_id,
-        )
-        
-        if rows:
-            node_info = rows[0]
-            pump_channel = node_info.get("channel") or "pump_recirc"
-            # Отключаем насос (для NC - размыкаем реле)
-            payload = {"cmd": "set_relay_state", "params": {"state": "OPEN"}}
-            topic = f"hydro/{gh_uid}/zn-{zone_id}/{node_info['uid']}/{pump_channel}/command"
-            mqtt_client.publish_json(topic, payload, qos=1, retain=False)
-        
-        # Запускаем drain
-        drain_result = await execute_drain_mode(
-            zone_id,
-            target_level=0.1,  # Дренируем до 10%
-            mqtt_client=mqtt_client,
-            gh_uid=gh_uid,
-            max_duration_sec=600  # Максимум 10 минут
-        )
-        
-        if drain_result.get("success"):
-            await set_zone_water_state(zone_id, WATER_STATE_WATER_CHANGE_FILL)
-            # После изменения состояния перечитываем его для следующего блока
-            current_state = WATER_STATE_WATER_CHANGE_FILL
-        else:
-            # Ошибка при дренаже
-            await set_zone_water_state(zone_id, WATER_STATE_NORMAL_RECIRC)
-            return {
-                'success': False,
-                'error': 'drain_failed',
-                'details': drain_result
-            }
-    
-    if current_state == WATER_STATE_WATER_CHANGE_FILL:
-        # Запускаем fill
-        fill_result = await execute_fill_mode(
-            zone_id,
-            target_level=0.9,  # Заполняем до 90%
-            mqtt_client=mqtt_client,
-            gh_uid=gh_uid,
-            max_duration_sec=600  # Максимум 10 минут
-        )
-        
-        if fill_result.get("success"):
-            await set_zone_water_state(zone_id, WATER_STATE_WATER_CHANGE_STABILIZE)
-            # После изменения состояния перечитываем его для следующего блока
-            current_state = WATER_STATE_WATER_CHANGE_STABILIZE
-        else:
-            # Ошибка при заполнении
-            await set_zone_water_state(zone_id, WATER_STATE_NORMAL_RECIRC)
-            return {
-                'success': False,
-                'error': 'fill_failed',
-                'details': fill_result
-            }
-    
-    if current_state == WATER_STATE_WATER_CHANGE_STABILIZE:
-        # Ждём стабилизации (например, 30 минут)
-        stabilize_minutes = 30
-        solution_started_at = await get_solution_started_at(zone_id)
-        
-        if solution_started_at is None:
-            # Устанавливаем время начала стабилизации
-            await set_solution_started_at(zone_id)
-            return {
-                'success': True,
-                'state': WATER_STATE_WATER_CHANGE_STABILIZE,
-                'stabilizing': True,
-                'stabilize_minutes': stabilize_minutes
-            }
-        
-        # Проверяем, прошло ли время стабилизации
-        elapsed_minutes = (datetime.utcnow() - solution_started_at).total_seconds() / 60.0
-        
-        if elapsed_minutes >= stabilize_minutes:
-            # Фиксируем параметры после стабилизации
-            # Получаем текущие pH, EC, temperature из telemetry_last
-            params_rows = await fetch(
-                """
-                SELECT metric_type, value
-                FROM telemetry_last
-                WHERE zone_id = $1 
-                  AND metric_type IN ('PH', 'EC', 'TEMPERATURE')
-                """,
-                zone_id,
-            )
-            
-            stabilized_params = {}
-            for row in params_rows:
-                metric_type = row["metric_type"]
-                value = row.get("value")
-                if value is not None:
-                    stabilized_params[metric_type.lower()] = float(value)
-            
-            # Создаём событие завершения смены воды
-            await create_zone_event(
-                zone_id,
-                'WATER_CHANGE_COMPLETED',
-                {
-                    'zone_id': zone_id,
-                    'solution_started_at': solution_started_at.isoformat(),
-                    'completed_at': datetime.utcnow().isoformat(),
-                    'stabilized_params': stabilized_params
-                }
-            )
-            
-            # Обновляем solution_started_at
-            await set_solution_started_at(zone_id)
-            
-            # Возвращаем зону в нормальный режим
-            await set_zone_water_state(zone_id, WATER_STATE_NORMAL_RECIRC)
-            
-            return {
-                'success': True,
-                'state': WATER_STATE_NORMAL_RECIRC,
-                'solution_started_at': solution_started_at.isoformat()
-            }
-        else:
-            return {
-                'success': True,
-                'state': WATER_STATE_WATER_CHANGE_STABILIZE,
-                'stabilizing': True,
-                'elapsed_minutes': elapsed_minutes,
-                'stabilize_minutes': stabilize_minutes
-            }
-    
-    return {
-        'success': True,
-        'state': current_state
-    }
-

@@ -1,7 +1,12 @@
 """Tests for water_cycle module."""
+import ast
+import inspect
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
 import pytest
-from unittest.mock import AsyncMock, patch, Mock
-from datetime import datetime, time, timedelta
+
+from common import water_cycle
 from common.water_cycle import (
     get_zone_water_cycle_config,
     get_zone_water_state,
@@ -11,11 +16,8 @@ from common.water_cycle import (
     in_schedule_window,
     tick_recirculation,
     check_water_change_required,
-    execute_water_change,
     WATER_STATE_NORMAL_RECIRC,
     WATER_STATE_WATER_CHANGE_DRAIN,
-    WATER_STATE_WATER_CHANGE_FILL,
-    WATER_STATE_WATER_CHANGE_STABILIZE,
 )
 
 
@@ -162,7 +164,7 @@ async def test_tick_recirculation_disabled():
     with patch("common.water_cycle.get_zone_water_cycle_config") as mock_config:
         mock_config.return_value = config
         
-        result = await tick_recirculation(1, Mock(), "gh-1")
+        result = await tick_recirculation(1)
         
         assert result is None  # Рециркуляция отключена - не трогаем насос
 
@@ -188,7 +190,7 @@ async def test_tick_recirculation_out_of_schedule():
         # Нет узлов для рециркуляции
         mock_fetch.return_value = []
         
-        result = await tick_recirculation(1, Mock(), "gh-1", now)
+        result = await tick_recirculation(1, now=now)
         
         assert result is None
 
@@ -228,8 +230,7 @@ async def test_tick_recirculation_with_nodes():
         mock_stuck.return_value = (True, None)
         mock_can_run.return_value = (True, None)
         
-        mqtt_client = Mock()
-        result = await tick_recirculation(1, mqtt_client, "gh-1", now)
+        result = await tick_recirculation(1, now=now)
         
         # Должна быть команда для управления насосом
         assert result is not None
@@ -407,8 +408,7 @@ async def test_tick_recirculation_duty_cycle():
         mock_stuck.return_value = (True, None)
         mock_can_run.return_value = (True, None)
         
-        mqtt_client = Mock()
-        result = await tick_recirculation(1, mqtt_client, "gh-1", now)
+        result = await tick_recirculation(1, now=now)
         
         # Должна быть команда для управления насосом
         assert result is not None
@@ -434,207 +434,9 @@ async def test_check_water_change_required_disabled():
         assert reason is None
 
 
-@pytest.mark.asyncio
-async def test_execute_water_change_drain():
-    """Test execute water change - drain phase."""
-    mqtt_client = Mock()
-    mqtt_client.publish_json = Mock()
-    
-    drain_result = {"success": True}
-    
-    # Используем side_effect для последовательного возврата состояний
-    state_sequence = [WATER_STATE_NORMAL_RECIRC, WATER_STATE_WATER_CHANGE_DRAIN]
-    state_call_count = {"count": 0}
-    
-    def get_state_side_effect(*args):
-        state_call_count["count"] += 1
-        if state_call_count["count"] == 1:
-            return WATER_STATE_NORMAL_RECIRC
-        else:
-            return WATER_STATE_WATER_CHANGE_DRAIN
-    
-    with patch("common.water_cycle.get_zone_water_state", side_effect=get_state_side_effect) as mock_get_state, \
-         patch("common.water_cycle.set_zone_water_state") as mock_set_state, \
-         patch("common.water_cycle.create_zone_event") as mock_event, \
-         patch("common.water_cycle.fetch") as mock_fetch, \
-         patch("common.water_cycle.execute_drain_mode") as mock_drain, \
-         patch("common.water_cycle.execute_fill_mode") as mock_fill, \
-         patch("common.water_flow.create_zone_event") as mock_flow_event, \
-         patch("common.water_cycle.set_solution_started_at") as mock_set_started, \
-         patch("common.db.execute") as mock_execute:
-        mock_fetch.return_value = [
-            {
-                "id": 1,
-                "uid": "nd-recirc-1",
-                "channel": "pump_recirc",
-            }
-        ]
-        mock_drain.return_value = drain_result
-        mock_fill.return_value = {"success": True}  # Для следующего состояния
-        
-        result = await execute_water_change(1, mqtt_client, "gh-1")
-        
-        # Должен перейти в состояние DRAIN, затем FILL
-        assert mock_set_state.call_count >= 1
-        # Должен вызвать drain (но только если состояние DRAIN)
-        # Из-за логики функции, drain вызывается только если текущее состояние уже DRAIN
-
-
-@pytest.mark.asyncio
-async def test_execute_water_change_fill():
-    """Test execute water change - fill phase."""
-    mqtt_client = Mock()
-    
-    fill_result = {"success": True}
-    
-    with patch("common.water_cycle.get_zone_water_state") as mock_get_state, \
-         patch("common.water_cycle.set_zone_water_state") as mock_set_state, \
-         patch("common.water_cycle.create_zone_event") as mock_event, \
-         patch("common.water_cycle.execute_fill_mode") as mock_fill, \
-         patch("common.water_cycle.get_solution_started_at") as mock_started, \
-         patch("common.water_cycle.set_solution_started_at") as mock_set_started, \
-         patch("common.water_cycle.fetch") as mock_fetch, \
-         patch("common.water_flow.create_zone_event") as mock_flow_event, \
-         patch("common.db.execute") as mock_execute:
-        mock_get_state.return_value = WATER_STATE_WATER_CHANGE_FILL
-        mock_fill.return_value = fill_result
-        mock_started.return_value = None  # Нет solution_started_at, будет установлен
-        
-        result = await execute_water_change(1, mqtt_client, "gh-1")
-        
-        # Должен перейти в состояние STABILIZE
-        mock_set_state.assert_called()
-        mock_fill.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_execute_water_change_stabilize():
-    """Test execute water change - stabilize phase."""
-    mqtt_client = Mock()
-    solution_started_at = datetime.utcnow() - timedelta(minutes=35)
-    
-    mock_params = [
-        {"metric_type": "PH", "value": 6.5},
-        {"metric_type": "EC", "value": 1.8},
-    ]
-    
-    with patch("common.water_cycle.get_zone_water_state") as mock_get_state, \
-         patch("common.water_cycle.set_zone_water_state") as mock_set_state, \
-         patch("common.water_cycle.create_zone_event") as mock_event, \
-         patch("common.water_cycle.get_solution_started_at") as mock_started, \
-         patch("common.water_cycle.set_solution_started_at") as mock_set_started, \
-         patch("common.water_cycle.fetch") as mock_fetch:
-        mock_get_state.return_value = WATER_STATE_WATER_CHANGE_STABILIZE
-        mock_started.return_value = solution_started_at
-        mock_fetch.return_value = mock_params  # Параметры для фиксации
-        
-        result = await execute_water_change(1, mqtt_client, "gh-1")
-        
-        # Должен завершиться и вернуться в NORMAL_RECIRC
-        assert result["success"] is True
-        assert result["state"] == WATER_STATE_NORMAL_RECIRC
-        mock_set_state.assert_called_with(1, WATER_STATE_NORMAL_RECIRC)
-
-
-@pytest.mark.asyncio
-async def test_execute_water_change_stabilize_waiting():
-    """Test execute water change - stabilize phase still waiting."""
-    mqtt_client = Mock()
-    solution_started_at = datetime.utcnow() - timedelta(minutes=15)
-    
-    with patch("common.water_cycle.get_zone_water_state") as mock_get_state, \
-         patch("common.water_cycle.get_solution_started_at") as mock_started:
-        mock_get_state.return_value = WATER_STATE_WATER_CHANGE_STABILIZE
-        mock_started.return_value = solution_started_at
-        
-        result = await execute_water_change(1, mqtt_client, "gh-1")
-        
-        # Должен ещё ждать стабилизации
-        assert result["success"] is True
-        assert result["state"] == WATER_STATE_WATER_CHANGE_STABILIZE
-        assert result["stabilizing"] is True
-
-
-@pytest.mark.asyncio
-async def test_execute_water_change_drain_failed():
-    """Test execute water change when drain fails."""
-    mqtt_client = Mock()
-    mqtt_client.publish_json = Mock()
-    
-    drain_result = {"success": False, "error": "drain_error"}
-    
-    # Используем side_effect для последовательного возврата состояний
-    # Функция проверяет состояние один раз в начале, поэтому нужно сразу DRAIN
-    state_call_count = {"count": 0}
-    
-    def get_state_side_effect(*args):
-        state_call_count["count"] += 1
-        # Возвращаем DRAIN сразу, чтобы блок drain выполнился
-        return WATER_STATE_WATER_CHANGE_DRAIN
-    
-    with patch("common.water_cycle.get_zone_water_state", side_effect=get_state_side_effect) as mock_get_state, \
-         patch("common.water_cycle.set_zone_water_state") as mock_set_state, \
-         patch("common.water_cycle.create_zone_event") as mock_event, \
-         patch("common.water_cycle.fetch") as mock_fetch, \
-         patch("common.water_cycle.execute_drain_mode") as mock_drain:
-        mock_fetch.return_value = [
-            {
-                "id": 1,
-                "uid": "nd-recirc-1",
-                "channel": "pump_recirc",
-            }
-        ]
-        mock_drain.return_value = drain_result
-        
-        result = await execute_water_change(1, mqtt_client, "gh-1")
-        
-        # Должен вернуться в NORMAL_RECIRC при ошибке
-        # Проверяем, что был вызван execute_drain_mode
-        mock_drain.assert_called_once()
-        # Проверяем, что результат содержит ошибку
-        assert isinstance(result, dict)
-        assert result.get("success") is False
-        assert result.get("error") == "drain_failed"
-        # Проверяем, что был вызов для возврата в NORMAL_RECIRC при ошибке
-        normal_recirc_calls = [call for call in mock_set_state.call_args_list if len(call[0]) > 1 and call[0][1] == WATER_STATE_NORMAL_RECIRC]
-        assert len(normal_recirc_calls) >= 1
-
-
-@pytest.mark.asyncio
-async def test_execute_water_change_stabilize_with_params():
-    """Test execute water change - stabilize phase with parameter fixation."""
-    mqtt_client = Mock()
-    solution_started_at = datetime.utcnow() - timedelta(minutes=35)
-    
-    mock_params = [
-        {"metric_type": "PH", "value": 6.5},
-        {"metric_type": "EC", "value": 1.8},
-        {"metric_type": "TEMPERATURE", "value": 22.5},
-    ]
-    
-    with patch("common.water_cycle.get_zone_water_state") as mock_get_state, \
-         patch("common.water_cycle.set_zone_water_state") as mock_set_state, \
-         patch("common.water_cycle.create_zone_event") as mock_event, \
-         patch("common.water_cycle.get_solution_started_at") as mock_started, \
-         patch("common.water_cycle.set_solution_started_at") as mock_set_started, \
-         patch("common.water_cycle.fetch") as mock_fetch:
-        mock_get_state.return_value = WATER_STATE_WATER_CHANGE_STABILIZE
-        mock_started.return_value = solution_started_at
-        mock_fetch.return_value = mock_params
-        
-        result = await execute_water_change(1, mqtt_client, "gh-1")
-        
-        # Должен завершиться и вернуться в NORMAL_RECIRC
-        assert result["success"] is True
-        assert result["state"] == WATER_STATE_NORMAL_RECIRC
-        mock_set_state.assert_called_with(1, WATER_STATE_NORMAL_RECIRC)
-        
-        # Проверяем, что были зафиксированы параметры
-        event_calls = [call for call in mock_event.call_args_list if len(call[0]) > 1 and call[0][1] == "WATER_CHANGE_COMPLETED"]
-        assert len(event_calls) >= 1
-        event_details = event_calls[0][0][2]
-        assert "stabilized_params" in event_details
-        assert event_details["stabilized_params"]["ph"] == 6.5
-        assert event_details["stabilized_params"]["ec"] == 1.8
-        assert event_details["stabilized_params"]["temperature"] == 22.5
-
+def test_water_cycle_has_no_direct_mqtt_publish():
+    """Only history-logger may publish commands to devices."""
+    tree = ast.parse(inspect.getsource(water_cycle))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            assert node.func.attr not in {"publish", "publish_json"}, f"Direct publish at line {node.lineno}"
