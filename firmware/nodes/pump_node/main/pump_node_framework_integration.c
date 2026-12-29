@@ -82,6 +82,17 @@ static esp_err_t handle_run_pump(const char *channel, const cJSON *params, cJSON
     }
     
     int duration_ms = (int)cJSON_GetNumberValue(duration_item);
+    if (duration_ms == 0) {
+        esp_err_t stop_err = pump_driver_stop(channel);
+        *response = node_command_handler_create_response(
+            NULL,
+            stop_err == ESP_OK ? "DONE" : "ERROR",
+            stop_err == ESP_OK ? NULL : "pump_stop_failed",
+            stop_err == ESP_OK ? "Pump stopped" : "Pump stop failed",
+            NULL
+        );
+        return stop_err;
+    }
     ESP_LOGI(TAG, "Running pump on channel %s for %d ms", channel, duration_ms);
 
     if (actuator_failsafe_is_latched()) {

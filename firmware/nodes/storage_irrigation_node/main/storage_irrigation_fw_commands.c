@@ -364,6 +364,20 @@ esp_err_t handle_run_pump(const char *channel, const cJSON *params, cJSON **resp
     }
 
     const cJSON *duration_ms_item = cJSON_GetObjectItem((cJSON *)params, "duration_ms");
+    if (duration_ms_item && cJSON_IsNumber(duration_ms_item) && cJSON_GetNumberValue(duration_ms_item) == 0.0) {
+        cJSON *relay_params = cJSON_CreateObject();
+        if (!relay_params) {
+            *response = node_command_handler_create_response(cmd_id, "ERROR", "memory_error", "Failed to allocate run_pump params", NULL);
+            return ESP_ERR_NO_MEM;
+        }
+        if (cmd_id) {
+            cJSON_AddStringToObject(relay_params, "cmd_id", cmd_id);
+        }
+        cJSON_AddBoolToObject(relay_params, "state", false);
+        esp_err_t stop_err = handle_set_relay(channel, relay_params, response, NULL);
+        cJSON_Delete(relay_params);
+        return stop_err;
+    }
     uint32_t duration_ms = 0;
     if (!storage_irrigation_node_parse_duration_ms(duration_ms_item, &duration_ms)
         || duration_ms > STORAGE_IRRIGATION_NODE_PUMP_MAIN_MAX_DURATION_MS) {

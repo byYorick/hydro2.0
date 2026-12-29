@@ -307,6 +307,7 @@ static void ec_node_test_done_task(void *pvParameters);
 static void ec_node_pump_queue_task(void *pvParameters);
 static void ec_node_test_done_timer_cb(TimerHandle_t timer);
 static ec_node_test_entry_t *ec_node_get_test_entry(const char *channel, bool create);
+static void ec_node_finish_interrupted_pump(const char *channel);
 static void ec_node_schedule_test_done(const char *channel, const char *cmd_id, uint32_t duration_ms,
                                        float current_ma, bool current_valid);
 static void ec_node_get_last_pump_current(float *current_ma, bool *current_valid);
@@ -509,6 +510,7 @@ static esp_err_t handle_run_pump(
     int duration_ms = duration_item->valueint;
     if (duration_ms == 0) {
         esp_err_t stop_err = pump_driver_stop(channel);
+        ec_node_finish_interrupted_pump(channel);
         *response = node_command_handler_create_response(
             cmd_id,
             stop_err == ESP_OK ? "DONE" : "ERROR",
@@ -1403,6 +1405,24 @@ static void ec_node_test_done_timer_cb(TimerHandle_t timer) {
             ESP_LOGW(TAG, "Test done queue full, dropping DONE response for %s", entry->channel_name);
         }
     }
+}
+
+static void ec_node_finish_interrupted_pump(const char *channel) {
+    ec_node_test_entry_t *entry = ec_node_get_test_entry(channel, false);
+    if (!entry || !entry->cmd_id[0] || !s_test_done_queue) {
+        return;
+    }
+    if (entry->timer) {
+        (void)xTimerStop(entry->timer, 0);
+    }
+    ec_node_test_done_event_t event = {0};
+    strncpy(event.channel_name, entry->channel_name, sizeof(event.channel_name) - 1);
+    strncpy(event.cmd_id, entry->cmd_id, sizeof(event.cmd_id) - 1);
+    event.current_ma = entry->current_ma;
+    event.current_valid = true;
+    entry->in_use = false;
+    entry->cmd_id[0] = '\0';
+    (void)xQueueSend(s_test_done_queue, &event, 0);
 }
 
 static ec_node_test_entry_t *ec_node_get_test_entry(const char *channel, bool create) {
