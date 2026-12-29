@@ -132,6 +132,40 @@ class TaskPersistenceQueries:
         )
         return [AutomationTask.from_row(row) for row in rows]
 
+    async def list_cancelled_flow_tasks_for_fail_safe(
+        self,
+        *,
+        now: datetime,
+        lookback_sec: int = 86400,
+        limit: int = 16,
+    ) -> list[AutomationTask]:
+        """Отменённые задачи без маркера fail-safe. Worker их больше не claim'ит."""
+        bounded_limit = max(1, min(int(limit), 16))
+        bounded_lookback = max(1, int(lookback_sec))
+        normalized_now = self._ports.normalize_timestamp(now)
+        rows = await self._ports.fetch(
+            """
+            SELECT tasks.*
+            FROM ae_tasks AS tasks
+            WHERE tasks.status = 'cancelled'
+              AND tasks.completed_at IS NOT NULL
+              AND tasks.completed_at >= $1::timestamp - ($2::int * INTERVAL '1 second')
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM zone_events AS events
+                  WHERE events.zone_id = tasks.zone_id
+                    AND events.type = 'AE_CANCELLED_FLOW_FAIL_SAFE'
+                    AND COALESCE(events.payload_json->>'task_id', '') = tasks.id::text
+              )
+            ORDER BY tasks.completed_at ASC, tasks.id ASC
+            LIMIT $3
+            """,
+            normalized_now,
+            bounded_lookback,
+            bounded_limit,
+        )
+        return [self._ports.task_from_row(row) for row in rows]
+
     async def list_waiting_command_for_reconcile(self, *, limit: int = 32) -> list[AutomationTask]:
         """Возвращает `waiting_command` задачи для фонового reconcile (oldest first)."""
         bounded_limit = max(1, min(int(limit), 200))

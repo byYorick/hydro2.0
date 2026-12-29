@@ -36,6 +36,7 @@ class StaleTaskReconcileUseCase:
         alert_repository: Any | None = None,
         startup_recovery_use_case: Any | None = None,
         command_gateway: Any | None = None,
+        workflow_repository: Any | None = None,
         stale_claimed_ttl_sec: int = 120,
         stale_running_ttl_sec: int = 960,
         stale_waiting_command_ttl_sec: int = 210,
@@ -48,6 +49,7 @@ class StaleTaskReconcileUseCase:
         self._alert_repository = alert_repository
         self._startup_recovery_use_case = startup_recovery_use_case
         self._command_gateway = command_gateway
+        self._workflow_repository = workflow_repository
         self._stale_claimed_ttl_sec = max(1, int(stale_claimed_ttl_sec))
         self._stale_running_ttl_sec = max(1, int(stale_running_ttl_sec))
         self._stale_waiting_command_ttl_sec = max(1, int(stale_waiting_command_ttl_sec))
@@ -63,6 +65,26 @@ class StaleTaskReconcileUseCase:
         inflight_task_ids: frozenset[int] | None = None,
     ) -> StaleTaskReconcileResult:
         released_expired_leases = await self._lease_repository.release_expired(now=now)
+
+        from ae3lite.application.services.cancelled_flow_fail_safe import (
+            reconcile_cancelled_flow_tasks,
+        )
+
+        try:
+            await reconcile_cancelled_flow_tasks(
+                task_repository=self._task_repository,
+                lease_repository=self._lease_repository,
+                command_gateway=self._command_gateway,
+                workflow_repository=self._workflow_repository,
+                now=now,
+                inflight_task_ids=inflight_task_ids,
+                limit=self._batch_limit,
+            )
+        except Exception:
+            logger.warning(
+                "Stale task reconcile: cancelled flow fail-safe failed",
+                exc_info=True,
+            )
 
         refresh_metrics = getattr(self._task_repository, "refresh_pending_queue_metrics", None)
         if callable(refresh_metrics):

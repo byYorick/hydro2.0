@@ -244,6 +244,19 @@ class PgAutomationTaskRepository:
     async def list_waiting_command_for_reconcile(self, *, limit: int = 32) -> list[AutomationTask]:
         return await self._task_persistence_queries.list_waiting_command_for_reconcile(limit=limit)
 
+    async def list_cancelled_flow_tasks_for_fail_safe(
+        self,
+        *,
+        now: datetime,
+        lookback_sec: int = 86400,
+        limit: int = 16,
+    ) -> list[AutomationTask]:
+        return await self._task_persistence_queries.list_cancelled_flow_tasks_for_fail_safe(
+            now=now,
+            lookback_sec=lookback_sec,
+            limit=limit,
+        )
+
     async def list_stale_claimed_running_for_reconcile(
         self,
         *,

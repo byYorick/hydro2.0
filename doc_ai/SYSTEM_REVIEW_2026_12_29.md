@@ -30,7 +30,7 @@ ESP32 → MQTT → history-logger → PostgreSQL → Laravel → Vue/Android
 
 ### Высокие
 
-1. **Отмена цикла Laravel не останавливает flow-path.** `GrowCycleAutomationCanceller` ставит `ae_tasks.status=cancelled` без `POST /commands`. Если задача уже вернулась в `pending` после тика check-стадии, worker её не исполняет, а клапаны и насос могут остаться включёнными. Контраст: `SetControlModeUseCase` сначала делает fail-safe, потом fail. Доказательство: `backend/laravel/app/Services/GrowCycle/GrowCycleAutomationCanceller.php`, `backend/services/automation-engine/ae3lite/application/use_cases/set_control_mode.py`.
+1. **Отмена цикла Laravel не останавливала flow-path.** На `9920f5c4` `GrowCycleAutomationCanceller` ставил `cancelled` без stop. Пункт A3 добавляет janitor: `cancelled_flow_fail_safe.py` публикует OFF через history-logger. Mid-dose по-прежнему не использует flow-probe.
 2. **HMAC NodeConfig на прошивке не проверяется.** `SECURITY_ARCHITECTURE.md` помечает подпись конфига как planned. `PublishNodeConfigJob` не вызывает `ConfigSignatureService`. Риск: при компрометации учётки history-logger узел примет чужой конфиг. Опора сейчас на MQTT ACL.
 3. **Nightly Trivy красный.** Сигнал уязвимостей образов не работает как gate. Нужен разбор конкретных CVE; это отдельный ops-пункт.
 4. **Мёртвый прямой MQTT publish** в `backend/services/common/water_cycle.py` (`set_relay_state` без HL). Из AE3 не импортируется. Опасен при повторном подключении.

@@ -28,7 +28,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: `cancelled` на стадии полива, наполнения, рециркуляции, долива или слива публикует OFF через history-logger и откатывает workflow, если зона не занята новой задачей.
 - Приёмка: unit-тест публикации, повтор без маркера при ошибке публикации, mid-dose не запускает flow-stop. Командный контракт не меняется.
-- Статус: `todo`
+- Статус: `done`. Проверка: `pytest -q tests/unit/test_ae3lite_cancelled_flow_fail_safe.py` — 3 passed.
 
 ### A4. E-STOP по защёлке `zone_estop_sources`
 
