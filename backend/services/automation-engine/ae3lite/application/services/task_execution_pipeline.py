@@ -13,7 +13,7 @@ from ae3lite.application.services.task_execution_shared import (
     TASK_EXECUTION_TIMEOUT_CANCEL_MSG,
     logger,
 )
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.domain.errors import (
     ErrorCodes,
     PlannerConfigurationError,
@@ -133,7 +133,7 @@ class TaskExecutionPipeline:
 
             # Workflow-пакеты идут через WorkflowRouter. Tick и diagnostics — command batch.
             topology = running_task.topology
-            pack = TopologyRegistry().try_pack(str(topology or ""))
+            pack = default_topology_registry().try_pack(str(topology or ""))
             if pack is not None and pack.execution_mode == "workflow":
                 final_task = await self._ports.workflow_router().run(task=running_task, plan=plan, now=now)
                 await self._ports.mark_correction_config_applied_if_needed(

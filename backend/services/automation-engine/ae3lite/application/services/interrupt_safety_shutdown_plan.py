@@ -122,7 +122,7 @@ class InterruptSafetyShutdownPlan:
         return tuple(out)
 
     def topology_fail_safe_on_flow(self, topology: str) -> bool:
-        from ae3lite.application.services.workflow_topology import TopologyRegistry
+        from ae3lite.application.services.workflow_topology import default_topology_registry
 
-        pack = TopologyRegistry().try_pack(str(topology or "").strip().lower())
+        pack = default_topology_registry().try_pack(str(topology or "").strip().lower())
         return pack is not None and pack.fail_safe_on_flow

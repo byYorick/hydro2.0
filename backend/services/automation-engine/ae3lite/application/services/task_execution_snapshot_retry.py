@@ -18,7 +18,7 @@ from ae3lite.application.services.task_execution_shared import (
     SNAPSHOT_TRANSIENT_RETRY_SEC,
     logger,
 )
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.domain.claim_fence import claim_generation
 from ae3lite.domain.errors import (
     ErrorCodes,
@@ -264,7 +264,7 @@ class TaskExecutionSnapshotRetry:
 
     def is_transient_snapshot_gap(self, *, task: Any, error_code: str) -> bool:
         topology = str(getattr(task, "topology", "") or "").strip().lower()
-        pack = TopologyRegistry().try_pack(topology)
+        pack = default_topology_registry().try_pack(topology)
         return (
             pack is not None
             and pack.retries_missing_actuators

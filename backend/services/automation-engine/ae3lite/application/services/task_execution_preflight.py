@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from ae3lite.application.services.task_execution_shared import logger
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.domain.errors import (
     ErrorCodes,
     SnapshotBuildError,
@@ -95,7 +95,7 @@ class TaskExecutionPreflight:
         чтобы оператор не получал общую ошибку «no online actuator channels».
         """
         topology = str(getattr(task, "topology", "") or "").strip().lower()
-        pack = TopologyRegistry().try_pack(topology)
+        pack = default_topology_registry().try_pack(topology)
         if pack is None or pack.execution_mode != "workflow" or not pack.required_node_types:
             return
         actuators = getattr(snapshot, "actuators", ()) or ()

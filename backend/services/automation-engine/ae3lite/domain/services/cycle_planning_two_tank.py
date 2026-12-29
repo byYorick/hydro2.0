@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
 from ae3lite.application.dto import CommandPlan, ZoneActuatorRef, ZoneSnapshot
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.config.runtime_plan_builder import (
     HL_RUN_PUMP_MAX_DURATION_MS,
 )
@@ -39,7 +39,7 @@ class CyclePlanningTwoTank:
         workflow: str,
         topology: str,
     ) -> CommandPlan:
-        pack = TopologyRegistry().pack(topology)
+        pack = default_topology_registry().pack(topology)
         self._ports.assert_required_subsystems_enabled(pack=pack, snapshot=snapshot)
         self._ports.shadow_validate_correction(snapshot=snapshot, task=task)
         runtime = self._ports.global_assemble_pack_runtime(snapshot, pack)

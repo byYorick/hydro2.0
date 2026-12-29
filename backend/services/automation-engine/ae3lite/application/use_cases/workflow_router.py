@@ -20,7 +20,7 @@ from ae3lite.application.handlers.flow_path_guard import (
     encode_manual_hold_return_stage,
 )
 from ae3lite.application.handlers.base import BaseStageHandler
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry, TopologyRegistry
 from ae3lite.hydraulics.dispatch import assert_stage_dispatch
 from ae3lite.hydraulics.failure_report import (
     close_upward_capture,
@@ -155,7 +155,7 @@ class WorkflowRouter:
         self._transitions = TaskWorkflowTransition(
             task_repository=task_repository, workflow_repository=workflow_repository
         )
-        self._registry = topology_registry or TopologyRegistry()
+        self._registry = topology_registry or default_topology_registry()
         self._runtime_monitor = runtime_monitor
         self._command_gateway = command_gateway
 

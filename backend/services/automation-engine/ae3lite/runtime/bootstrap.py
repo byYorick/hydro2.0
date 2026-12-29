@@ -24,7 +24,7 @@ from ae3lite.application.use_cases import (
     TriggerSolutionTopupFromLevelEventUseCase,
     WaitingCommandReconcileUseCase,
 )
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.application.use_cases.workflow_router import WorkflowRouter
 from ae3lite.domain.services.cycle_start_planner import CycleStartPlanner
 from ae3lite.domain.services.irrigation_decision_controller import IrrigationDecisionController
@@ -116,7 +116,7 @@ def build_ae3_runtime_bundle(
     )
     workflow_repository = PgZoneWorkflowRepository()
     alert_repository = BizAlertPublisher()
-    topology_registry = TopologyRegistry()
+    topology_registry = default_topology_registry()
     startup_recovery_use_case = StartupRecoveryUseCase(
         task_repository=task_repository,
         lease_repository=zone_lease_repository,

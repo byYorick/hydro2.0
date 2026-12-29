@@ -28,9 +28,9 @@ class IntentTaskSolutionChange:
             return
 
         topology = str(getattr(meta, "topology", "") or "").strip().lower()
-        from ae3lite.application.services.workflow_topology import TopologyRegistry
+        from ae3lite.application.services.workflow_topology import default_topology_registry
 
-        change_pack = TopologyRegistry().try_pack(topology)
+        change_pack = default_topology_registry().try_pack(topology)
         if change_pack is None or "await_operator_drain_confirm" not in change_pack.stages:
             raise TaskCreateError(
                 "solution_change_topology_unsupported",

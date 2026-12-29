@@ -645,9 +645,9 @@ def initialize_counter_series() -> None:
     error_type). Dynamic labels (zone_id, error_code, exception class names)
     remain lazy; dashboard queries fall back via `or vector(0)` where needed.
     """
-    from ae3lite.application.services.workflow_topology import TopologyRegistry
+    from ae3lite.application.services.workflow_topology import default_topology_registry
 
-    registry = TopologyRegistry()
+    registry = default_topology_registry()
 
     for error_type in ("LeaseLost", "TimeoutError"):
         TICK_ERRORS.labels(error_type=error_type)

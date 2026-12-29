@@ -7,7 +7,7 @@ from typing import Any, Callable, List, Mapping, Sequence
 
 from ae3lite.application.dto import CommandPlan, ZoneSnapshot
 from ae3lite.application.services.topology_pack import subsystem_enabled_flags
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.domain.entities import AutomationTask, PlannedCommand
 from ae3lite.domain.errors import PlannerConfigurationError
 
@@ -43,7 +43,7 @@ class CyclePlanningDispatch:
             silently degrading on missing/invalid config
         """
         if str(getattr(task, "task_type", "") or "").strip().lower() == "lighting_tick":
-            lighting_pack = TopologyRegistry().pack("lighting_tick")
+            lighting_pack = default_topology_registry().pack("lighting_tick")
             if lighting_pack.plan_profile != "lighting":
                 raise PlannerConfigurationError("Пакет lighting_tick обязан быть tick-профилем света")
             if lighting_pack.entry_by_task_type.get("lighting_tick") != "apply":
@@ -83,7 +83,7 @@ class CyclePlanningDispatch:
             )
         if not topology:
             raise PlannerConfigurationError("Для diagnostics execution обязательно указать topology")
-        hydraulic = TopologyRegistry().try_pack(topology)
+        hydraulic = default_topology_registry().try_pack(topology)
         if hydraulic is not None and hydraulic.plan_profile in {"two_tank", "single_tank"}:
             return self._ports.build_two_tank_plan(task=task, snapshot=snapshot, workflow=workflow, topology=topology)
 

@@ -624,6 +624,21 @@ class TopologyRegistry:
         return errors
 
 
+_DEFAULT_REGISTRY: TopologyRegistry | None = None
+
+
+def default_topology_registry() -> TopologyRegistry:
+    """Один канонический реестр пакетов на процесс.
+
+    Явный ``TopologyRegistry(...)`` по-прежнему создаёт отдельный экземпляр
+    для тестов с подменённым графом.
+    """
+    global _DEFAULT_REGISTRY
+    if _DEFAULT_REGISTRY is None:
+        _DEFAULT_REGISTRY = TopologyRegistry()
+    return _DEFAULT_REGISTRY
+
+
 __all__ = [
     "DRIP_SUBSTRATE_TRAYS_PACK",
     "GENERIC_CYCLE_START",
@@ -636,4 +651,5 @@ __all__ = [
     "TWO_TANK_PACK",
     "TopologyPack",
     "TopologyRegistry",
+    "default_topology_registry",
 ]

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from ae3lite.application.dto import CommandPlan, ZoneSnapshot
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.domain.entities import AutomationTask
 from ae3lite.domain.errors import PlannerConfigurationError
 
@@ -30,7 +30,7 @@ class CyclePlanningSolution:
         if str(snapshot.automation_runtime or "").strip().lower() != "ae3":
             raise PlannerConfigurationError("Для solution_topup требуется zone.automation_runtime='ae3'")
         topology = str(task.topology or "two_tank").strip().lower()
-        topup_pack = TopologyRegistry().try_pack(topology)
+        topup_pack = default_topology_registry().try_pack(topology)
         if (
             topup_pack is None
             or topup_pack.plan_profile not in {"two_tank", "single_tank"}
@@ -73,7 +73,7 @@ class CyclePlanningSolution:
         if str(snapshot.automation_runtime or "").strip().lower() != "ae3":
             raise PlannerConfigurationError("Для solution_change требуется zone.automation_runtime='ae3'")
         topology = str(task.topology or "two_tank").strip().lower()
-        change_pack = TopologyRegistry().try_pack(topology)
+        change_pack = default_topology_registry().try_pack(topology)
         if (
             change_pack is None
             or change_pack.plan_profile not in {"two_tank", "single_tank"}

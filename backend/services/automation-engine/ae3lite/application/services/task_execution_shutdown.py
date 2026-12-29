@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable
 
 from ae3lite.application.services.task_execution_shared import logger
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.domain.claim_fence import same_claim_token
 from ae3lite.infrastructure.metrics import FLOW_STOP_FAILED, inc_observability_write_failed
 
@@ -78,7 +78,7 @@ class TaskExecutionShutdown:
         now: datetime,
     ) -> None:
         topology = str(getattr(plan, "topology", "") or getattr(task, "topology", "")).strip().lower()
-        pack = TopologyRegistry().try_pack(topology)
+        pack = default_topology_registry().try_pack(topology)
         if pack is None or not pack.fail_safe_on_flow:
             return
         get_task_by_id = getattr(self._ports.task_repository(), "get_by_id", None)

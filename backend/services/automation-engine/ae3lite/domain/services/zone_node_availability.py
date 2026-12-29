@@ -6,12 +6,12 @@ import os
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.domain.errors import ErrorCodes, SnapshotBuildError
 
-TWO_TANK_REQUIRED_NODE_TYPES = TopologyRegistry().pack("two_tank").required_node_types
+TWO_TANK_REQUIRED_NODE_TYPES = default_topology_registry().pack("two_tank").required_node_types
 TWO_TANK_TOPOLOGIES = frozenset(
-    pack_id for pack_id in TopologyRegistry().ids() if TopologyRegistry().pack(pack_id).plan_profile == "two_tank"
+    pack_id for pack_id in default_topology_registry().ids() if default_topology_registry().pack(pack_id).plan_profile == "two_tank"
 )
 IRRIGATION_TASK_TYPES = frozenset({"irrigation_start"})
 CORRECTION_STAGE_PREFIXES = ("ph_", "ec_", "correction_", "prepare_recirc", "await_ready")

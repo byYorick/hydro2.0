@@ -10,7 +10,7 @@ from collections import defaultdict, deque
 from typing import Iterable, Mapping
 
 from ae3lite.application.services.topology_pack import HYDRAULIC_ENTRY_BY_TASK_TYPE
-from ae3lite.application.services.workflow_topology import StageDef, TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry, StageDef
 
 # Динамические рёбра, которые handlers возвращают помимо StageDef.next_stage.
 # Ключ — topology pack. Значение — пары (from, to).
@@ -118,7 +118,7 @@ def workflow_edges(topology: str, stages: Mapping[str, StageDef]) -> tuple[tuple
 
 
 def entry_stages(topology: str) -> tuple[str, ...]:
-    registry = TopologyRegistry()
+    registry = default_topology_registry()
     pack = registry.try_pack(topology)
     if pack is None:
         return ()
@@ -130,7 +130,7 @@ def entry_stages(topology: str) -> tuple[str, ...]:
 
 
 def analyze_topology(topology: str) -> dict[str, object]:
-    registry = TopologyRegistry()
+    registry = default_topology_registry()
     pack = registry.pack(topology)
     stages = pack.stages
     edges = workflow_edges(topology, stages)

@@ -119,9 +119,9 @@ _FLOW_PATH_FAIL_SAFE_PREFIXES = (
 def should_fail_safe_shutdown_on_task_fail(task: Any) -> bool:
     """True for irrigation/fill/recirc/topup flow-path; False for mid-dose correction."""
     topology = str(getattr(task, "topology", "") or "").strip().lower()
-    from ae3lite.application.services.workflow_topology import TopologyRegistry
+    from ae3lite.application.services.workflow_topology import default_topology_registry
 
-    pack = TopologyRegistry().try_pack(topology)
+    pack = default_topology_registry().try_pack(topology)
     if pack is None or not pack.fail_safe_on_flow:
         return False
     corr_step = ""

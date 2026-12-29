@@ -18,10 +18,10 @@ _STARTUP_MANUAL_HOLD_TIMEOUT_DEFAULT_SEC = 3600
 
 def _topology_has_clean_fill(task: Any) -> bool:
     """Пакет без стадии clean_fill наполняет бак раствора сразу после probe."""
-    from ae3lite.application.services.workflow_topology import TopologyRegistry
+    from ae3lite.application.services.workflow_topology import default_topology_registry
 
     topology = str(getattr(task, "topology", "") or "").strip().lower()
-    pack = TopologyRegistry().try_pack(topology)
+    pack = default_topology_registry().try_pack(topology)
     if pack is None:
         return True
     return "clean_fill_start" in pack.stages

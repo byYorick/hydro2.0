@@ -15,7 +15,7 @@ from ae3lite.application.services.foreign_lease_reconcile import (
     record_foreign_lease_skip,
     resolve_foreign_active_lease,
 )
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry, TopologyRegistry
 from ae3lite.domain.entities import AutomationTask
 from ae3lite.domain.entities.workflow_state import WorkflowState
 from ae3lite.domain.errors import StartupRecoveryError, TaskExecutionError
@@ -96,7 +96,7 @@ class StartupRecoveryUseCase:
         self._transitions = TaskWorkflowTransition(
             task_repository=task_repository, workflow_repository=workflow_repository
         )
-        self._registry = topology_registry or TopologyRegistry()
+        self._registry = topology_registry or default_topology_registry()
         self._alert_repository = alert_repository
         self._use_startup_recovery_lock = bool(use_startup_recovery_lock)
         self._worker_owner = str(worker_owner or "").strip() or None

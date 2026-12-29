@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
-from ae3lite.application.services.workflow_topology import TopologyRegistry
+from ae3lite.application.services.workflow_topology import default_topology_registry
 from ae3lite.domain.errors import ErrorCodes, SnapshotBuildError
 from ae3lite.domain.services.node_availability_records import OfflineFailure
 
@@ -77,7 +77,7 @@ class NodeAvailabilityAdmission:
         normalized_topology = str(topology or "").strip().lower()
         normalized_task_type = str(task_type or "").strip().lower()
         normalized_stage = str(current_stage or "").strip().lower()
-        pack = TopologyRegistry().try_pack(normalized_topology)
+        pack = default_topology_registry().try_pack(normalized_topology)
         required = pack.required_node_types if pack is not None else frozenset({"irrig"})
 
         if normalized_task_type in self._ports.irrigation_task_types() and "irrig" in required:
