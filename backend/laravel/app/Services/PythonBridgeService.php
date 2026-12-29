@@ -161,19 +161,7 @@ class PythonBridgeService
             'source' => 'laravel',
         ];
 
-        // Подписываем команду HMAC подписью
-        if ($node instanceof DeviceNode) {
-            $signatureService = app(\App\Services\CommandSignatureService::class);
-            $requestData = $signatureService->signCommand($node, $requestData);
-        } else {
-            Log::warning('PythonBridgeService: Sending zone command without node signature (node not resolved)', [
-                'zone_id' => $zone->id,
-                'cmd_id' => $cmdId,
-                'command_type' => $commandType,
-                'node_uid' => $nodeUid,
-            ]);
-        }
-
+        // Подпись команды ставит history-logger. Laravel не читает node_secret.
         try {
             $this->sendWithRetry(
                 "{$baseUrl}/zones/{$zone->id}/commands",
@@ -312,10 +300,7 @@ class PythonBridgeService
             'source' => 'laravel',
         ];
 
-        // Подписываем команду HMAC подписью
-        $signatureService = app(\App\Services\CommandSignatureService::class);
-        $requestData = $signatureService->signCommand($node, $requestData);
-
+        // Подпись команды ставит history-logger. Laravel не читает node_secret.
         try {
             $this->sendWithRetry(
                 "{$baseUrl}/nodes/{$node->uid}/commands",
@@ -360,13 +345,6 @@ class PythonBridgeService
         $lastException = null;
 
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
-            if ($attempt > 1 && isset($data['sig'], $data['ts']) && $command->node_id) {
-                $node = DeviceNode::find($command->node_id);
-                if ($node instanceof DeviceNode) {
-                    $data = app(\App\Services\CommandSignatureService::class)->signCommand($node, $data);
-                }
-            }
-
             try {
                 Log::info('PythonBridgeService: Sending command request', [
                     'cmd_id' => $command->cmd_id,
