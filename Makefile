@@ -324,14 +324,15 @@ check-config-catalog:
 		python3 tools/generate_zone_correction_catalog.py --check; \
 	fi
 
+# Наборы protocol и WebSocket импортируют TelemetryPayloadModel из history-logger/models.py.
 .PHONY: protocol-check
 protocol-check: schemas-validate authority-check ae3-config-lint check-config-catalog i18n-catalog-check test-ae-crash-windows
 	@echo "Running protocol contract tests..."
 	@./tools/check_runtime_schema_parity.sh
 	@$(DOCKER_COMPOSE) -f $(BACKEND_COMPOSE_FILE) exec -T mqtt-bridge pytest common/schemas/test_contracts.py -v --tb=short
-	@$(DOCKER_COMPOSE) -f $(BACKEND_COMPOSE_FILE) exec -T mqtt-bridge pytest common/schemas/test_protocol_contracts.py -v --tb=short || echo "⚠️  Legacy protocol tests failed"
-	@$(DOCKER_COMPOSE) -f $(BACKEND_COMPOSE_FILE) exec -T mqtt-bridge pytest common/schemas/test_chaos.py -v --tb=short -m "not slow" || echo "⚠️  Chaos tests failed (non-blocking)"
-	@$(DOCKER_COMPOSE) -f $(BACKEND_COMPOSE_FILE) exec -T mqtt-bridge pytest common/schemas/test_websocket_events.py -v --tb=short
+	@$(DOCKER_COMPOSE) -f $(BACKEND_COMPOSE_FILE) exec -T history-logger pytest common/schemas/test_protocol_contracts.py -v --tb=short
+	@$(DOCKER_COMPOSE) -f $(BACKEND_COMPOSE_FILE) exec -T mqtt-bridge pytest common/schemas/test_chaos.py -v --tb=short -m "not slow"
+	@$(DOCKER_COMPOSE) -f $(BACKEND_COMPOSE_FILE) exec -T history-logger pytest common/schemas/test_websocket_events.py -v --tb=short
 
 .PHONY: logs logs-core logs-laravel logs-ae logs-hl logs-mqttb logs-db logs-redis logs-mqtt
 logs:
