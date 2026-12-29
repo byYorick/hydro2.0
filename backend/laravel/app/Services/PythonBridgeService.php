@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Command;
 use App\Models\DeviceNode;
-use App\Models\NodeChannel;
 use App\Models\Zone;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -338,54 +337,6 @@ class PythonBridgeService
         }
 
         return $cmdId;
-    }
-
-    private function resolveZoneLevelNodeAndChannel(Zone $zone): ?array
-    {
-        $nodes = DeviceNode::query()
-            ->where('zone_id', $zone->id)
-            ->with(['channels' => function ($query) {
-                $query->orderByRaw(
-                    "CASE
-                        WHEN LOWER(TRIM(COALESCE(channel, ''))) = 'system' THEN 0
-                        WHEN LOWER(TRIM(COALESCE(channel, ''))) = 'default' THEN 1
-                        ELSE 2
-                    END"
-                )->orderBy('id');
-            }])
-            ->orderByRaw(
-                "CASE WHEN LOWER(TRIM(COALESCE(status, ''))) = 'online' THEN 0 ELSE 1 END"
-            )
-            ->orderBy('id')
-            ->get();
-
-        foreach ($nodes as $node) {
-            $channel = $this->resolveZoneLevelChannel($node);
-            if ($channel === null) {
-                continue;
-            }
-
-            return [
-                'node' => $node,
-                'node_uid' => $node->uid,
-                'channel' => $channel,
-            ];
-        }
-
-        return null;
-    }
-
-    private function resolveZoneLevelChannel(DeviceNode $node): ?string
-    {
-        /** @var NodeChannel|null $channel */
-        $channel = $node->channels
-            ->first(function (NodeChannel $channel): bool {
-                $normalizedChannel = strtolower(trim((string) $channel->channel));
-
-                return in_array($normalizedChannel, ['system', 'default'], true);
-            });
-
-        return $channel?->channel;
     }
 
     /**
