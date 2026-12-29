@@ -113,6 +113,7 @@ class ZoneEstopService
                 'zone_id' => $zone->id, 'type' => $type, 'payload_json' => $payload,
             ]);
             if ($action === 'engage') {
+                $this->dispatch->enqueueStop($zone, $payload['dispatch']);
                 DB::select('SELECT pg_notify(?, ?)', ['ae_zone_event', json_encode([
                     'zone_id' => (int) $zone->id, 'event_type' => $event->type,
                     'source' => 'operator', 'channel' => 'storage_state',
@@ -122,9 +123,9 @@ class ZoneEstopService
             return [$event, $result, $nodes];
         });
 
-        if (isset($event?->payload_json['dispatch'])) {
+        if ($action === 'release' && isset($event?->payload_json['dispatch'])) {
             $payload = $event->payload_json;
-            $sent = $this->dispatch->send($nodes, $payload['dispatch']);
+            $sent = $this->dispatch->sendRelease($nodes, $payload['dispatch']);
             if ($sent !== $payload['dispatch']) {
                 $payload['dispatch'] = $sent;
                 $event->forceFill(['payload_json' => $payload])->save();

@@ -18,6 +18,7 @@ from common.command_status_queue import (
     retry_worker as command_retry_worker,
 )
 from commands.drain import drain_stale_queued_commands_once, drain_worker as queued_command_drain_worker
+from commands.estop import operator_stop_worker
 from common.env import get_settings
 from common.http_client_pool import close_http_client as close_unified_http_client
 from common.mqtt import get_mqtt_client
@@ -93,6 +94,10 @@ async def lifespan(app: FastAPI):
     await subscribe("hydro/time/request", handle_time_request)
 
     await mqtt.start()
+
+    state.background_tasks.append(asyncio.create_task(
+        operator_stop_worker(state.shutdown_event), name="operator_stop_dispatch"
+    ))
 
     task = asyncio.create_task(process_telemetry_queue(), name="telemetry_queue_processor")
     state.background_tasks.append(task)

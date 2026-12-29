@@ -38,12 +38,24 @@ class ZoneEstopDispatchService
         ];
     }
 
-    public function send(Collection $nodes, array $dispatch): array
+    /** The activation and the complete delivery set commit together. */
+    public function enqueueStop(Zone $zone, array $dispatch): void
+    {
+        $now = now();
+        Command::query()->insert(array_map(fn ($entry) => [
+            'zone_id' => $zone->id, 'node_id' => $entry['node_id'], 'cmd_id' => $entry['cmd_id'],
+            'source' => 'operator_estop', 'status' => Command::STATUS_QUEUED,
+            'cmd' => 'enter_safe_mode', 'channel' => 'system', 'params' => '{}',
+            'created_at' => $now, 'updated_at' => $now,
+        ], $dispatch['commands']));
+    }
+
+    public function sendRelease(Collection $nodes, array $dispatch): array
     {
         foreach ($dispatch['commands'] as $index => $entry) {
             try {
                 $sent = $this->bridge->sendNodeCommand($nodes->get($entry['node_id']), [
-                    'cmd' => $dispatch['action'] === 'engage' ? 'enter_safe_mode' : 'exit_safe_mode',
+                    'cmd' => 'exit_safe_mode',
                     'channel' => 'system', 'params' => [],
                 ], $entry['cmd_id']);
                 if ($sent !== $entry['cmd_id']) {

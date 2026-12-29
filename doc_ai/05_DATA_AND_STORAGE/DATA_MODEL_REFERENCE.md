@@ -2898,3 +2898,17 @@ node с UID). Запись события и обновление текущег
 Откат после архивации требует сохранения текущих запретов и ручной сверки.
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.
+
+### H12 · Задания остановки в commands
+
+В транзакции EMERGENCY_STOP_ACTIVATED Laravel записывает commands с
+source=operator_estop, status=QUEUED, cmd=enter_safe_mode, channel=system
+и пустым объектом params. Идентификаторы cmd_id, node_id и node_uid совпадают
+с записью dispatch.commands в активной операторской строке zone_estop_sources.
+Версия определяется новым набором UUID при каждом STOP. После сбоя до SENT
+обработчик проверяет, что запись по-прежнему QUEUED и принадлежит этой версии.
+Устаревшие задания переходят в INVALID. Время ожидания запуска HL не является
+подтверждением или основанием для удаления задания. Снятие и включение в эту
+очередь не попадают.
+
+Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.

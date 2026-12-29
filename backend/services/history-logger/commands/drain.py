@@ -138,6 +138,7 @@ async def _claim_stale_queued_command_rows(
             FROM commands c
             INNER JOIN nodes n ON n.id = c.node_id
             WHERE c.status IN ('QUEUED', 'SEND_FAILED')
+              AND c.source IS DISTINCT FROM 'operator_estop'
               AND c.created_at <= NOW() - ($1 * INTERVAL '1 second')
             ORDER BY c.created_at ASC, c.id ASC
             LIMIT $2

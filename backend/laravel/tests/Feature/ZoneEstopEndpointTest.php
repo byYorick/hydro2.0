@@ -13,7 +13,6 @@ use App\Services\ZoneEstopService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 use Tests\RefreshDatabase;
 use Tests\TestCase;
 
@@ -31,7 +30,7 @@ class ZoneEstopEndpointTest extends TestCase
             'status' => 'online',
             'type' => 'ph',
         ]);
-        $this->mockDelivery(2);
+        $this->mockRelease();
 
         $engaged = $this->actingAs($user)->postJson("/api/zones/{$zone->id}/estop", [
             'action' => 'engage',
@@ -56,6 +55,7 @@ class ZoneEstopEndpointTest extends TestCase
             'params' => ['ml' => 1],
         ])->assertStatus(409)->assertJsonPath('code', 'estop_active');
 
+        $this->completeStop();
         $released = $this->actingAs($user)->postJson("/api/zones/{$zone->id}/estop", [
             'action' => 'release',
             'reason' => 'дым устранён', 'stop_event_id' => $engaged->json('data.estop.event_id'),
@@ -122,21 +122,20 @@ class ZoneEstopEndpointTest extends TestCase
         $nodes = collect(['online', 'offline'])->map(fn ($status) => DeviceNode::factory()->create([
             'zone_id' => $zone->id, 'status' => $status, 'type' => 'ph',
         ]));
-        $this->mock(PythonBridgeService::class, function ($mock) use ($zone): void {
-            $mock->shouldReceive('sendNodeCommand')->twice()->withArgs(function ($node, $payload) use ($zone): bool {
-                // The global admission latch is committed before dispatch.
-                $this->assertTrue(app(ZoneEstopService::class)->status($zone)['active']);
-
-                return $payload['cmd'] === 'enter_safe_mode' && $payload['channel'] === 'system';
-            })->andReturnUsing(function ($node, $payload, $id): string {
-                Command::create(['zone_id' => $node->zone_id, 'node_id' => $node->id,
-                    'cmd_id' => $id, 'cmd' => $payload['cmd'], 'channel' => 'system', 'status' => 'SENT']);
-
-                return $id;
-            });
-        });
+        $this->mock(PythonBridgeService::class, fn ($mock) => $mock->shouldNotReceive('sendNodeCommand'));
         $this->actingAs($user)->postJson("/api/zones/{$zone->id}/estop", ['action' => 'engage'])
             ->assertOk()->assertJsonPath('data.estop.stop_status', 'pending');
+        $entries = ZoneEvent::where('zone_id', $zone->id)->where('type', 'EMERGENCY_STOP_ACTIVATED')
+            ->sole()->payload_json['dispatch']['commands'];
+        $this->assertCount(2, $entries);
+        $this->assertCount(2, array_unique(array_column($entries, 'cmd_id')));
+        foreach ($entries as $i => $entry) {
+            $this->assertSame($nodes[$i]->uid, $entry['node_uid']);
+            $this->assertDatabaseHas('commands', [
+                'zone_id' => $zone->id, 'node_id' => $nodes[$i]->id, 'cmd_id' => $entry['cmd_id'],
+                'source' => 'operator_estop', 'status' => 'QUEUED', 'channel' => 'system', 'cmd' => 'enter_safe_mode',
+            ]);
+        }
         Command::query()->update(['status' => 'ACK']);
         $this->getJson("/api/zones/{$zone->id}/estop")->assertJsonPath('data.estop.stop_status', 'pending');
         Command::query()->update(['status' => 'DONE']);
@@ -153,12 +152,32 @@ class ZoneEstopEndpointTest extends TestCase
     {
         $zone = Zone::factory()->create();
         DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'climate']);
-        $this->mock(PythonBridgeService::class, function ($mock): void {
-            $mock->shouldReceive('sendNodeCommand')->once()->andThrow(new \RuntimeException('HL unavailable'));
-        });
+        $url = "/api/zones/{$zone->id}/estop";
         $this->actingAs(User::factory()->create(['role' => 'operator']))
-            ->postJson("/api/zones/{$zone->id}/estop", ['action' => 'engage'])
+            ->postJson($url, ['action' => 'engage'])->assertOk()->assertJsonPath('data.estop.stop_status', 'pending');
+        Command::where('source', 'operator_estop')->update(['status' => 'SEND_FAILED']);
+        $this->getJson($url)
             ->assertOk()->assertJsonPath('data.estop.active', true)->assertJsonPath('data.estop.stop_status', 'failed');
+    }
+
+    public function test_rollback_removes_both_stop_and_jobs_if_enqueue_fails(): void
+    {
+        $zone = Zone::factory()->create();
+        DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'ph']);
+        DB::listen(function ($query): void {
+            if (str_starts_with($query->sql, 'insert into "commands"')) {
+                throw new \RuntimeException('interrupted after enqueue');
+            }
+        });
+        try {
+            app(ZoneEstopService::class)->apply($zone, 'engage', null, null);
+            $this->fail('Expected rollback');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('interrupted after enqueue', $error->getMessage());
+        }
+        foreach (['commands', 'zone_events', 'zone_estop_sources'] as $table) {
+            $this->assertDatabaseMissing($table, ['zone_id' => $zone->id]);
+        }
     }
 
     public function test_release_is_blocked_while_ae_task_is_running(): void
@@ -252,20 +271,12 @@ class ZoneEstopEndpointTest extends TestCase
         $zone = Zone::factory()->create();
         $node = DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'ph', 'status' => 'online']);
         $this->mock(PythonBridgeService::class, function ($mock): void {
-            $mock->shouldReceive('sendNodeCommand')->twice()->andReturnUsing(function ($node, $payload, $id = null) {
-                if ($payload['cmd'] === 'exit_safe_mode') {
-                    throw new \RuntimeException('HL unavailable');
-                }
-                $id ??= (string) Str::uuid();
-                Command::create(['zone_id' => $node->zone_id, 'node_id' => $node->id,
-                    'cmd_id' => $id, 'cmd' => $payload['cmd'], 'channel' => 'system', 'status' => 'DONE']);
-
-                return $id;
-            });
+            $mock->shouldReceive('sendNodeCommand')->once()->andThrow(new \RuntimeException('HL unavailable'));
         });
         $url = "/api/zones/{$zone->id}/estop";
         $this->actingAs(User::factory()->create(['role' => 'operator']))
-            ->postJson($url, ['action' => 'engage'])->assertOk()->assertJsonPath('data.estop.stop_status', 'confirmed');
+            ->postJson($url, ['action' => 'engage'])->assertOk()->assertJsonPath('data.estop.stop_status', 'pending');
+        $this->completeStop();
         $this->postJson($url, ['action' => 'release', 'reason' => 'место осмотрено',
             'stop_event_id' => $this->getJson($url)->json('data.estop.event_id')])
             ->assertOk()->assertJsonPath('data.estop.release_status', 'failed')
@@ -279,10 +290,10 @@ class ZoneEstopEndpointTest extends TestCase
     {
         $zone = Zone::factory()->create();
         $nodes = DeviceNode::factory()->count(3)->create(['zone_id' => $zone->id, 'type' => 'ph']);
-        $this->mockDelivery(3);
         $url = "/api/zones/{$zone->id}/estop";
         $this->actingAs(User::factory()->create(['role' => 'operator']))
             ->postJson($url, ['action' => 'engage'])->assertOk();
+        $this->completeStop();
         $last = Command::query()->where('node_id', $nodes->last()->id);
         $last->update(['status' => 'ACK']);
         $this->getJson($url)->assertJsonPath('data.estop.stop_status', 'pending')
@@ -302,10 +313,11 @@ class ZoneEstopEndpointTest extends TestCase
     {
         $zone = Zone::factory()->create();
         DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'ph']);
-        $this->mockDelivery(3);
+        $this->mockRelease();
         $url = "/api/zones/{$zone->id}/estop";
         $this->actingAs(User::factory()->create(['role' => 'operator']))
             ->postJson($url, ['action' => 'engage'])->assertOk();
+        $this->completeStop();
         $release = ['action' => 'release', 'reason' => 'контроль на месте'];
         $stop = $this->getJson($url)->json('data.estop.event_id');
         $this->postJson($url, $release + ['stop_event_id' => $stop + 1])->assertStatus(409);
@@ -325,10 +337,11 @@ class ZoneEstopEndpointTest extends TestCase
     {
         $zone = Zone::factory()->create();
         DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'ph']);
-        $this->mockDelivery(2);
+        $this->mockRelease();
         $url = "/api/zones/{$zone->id}/estop";
         $this->actingAs(User::factory()->create(['role' => 'operator']))
             ->postJson($url, ['action' => 'engage'])->assertOk();
+        $this->completeStop();
         $release = ['action' => 'release', 'reason' => 'контроль на месте'];
         $stop = $this->getJson($url)->json('data.estop.event_id');
         $this->postJson($url, $release + ['stop_event_id' => $stop + 1])->assertStatus(409);
@@ -377,8 +390,9 @@ class ZoneEstopEndpointTest extends TestCase
                 'payload_json' => ['source' => 'node_event', 'node_uid' => 'nd-contact']]);
             $this->getJson($url)->assertJsonPath('data.estop.active', true);
         }
-        $this->mockDelivery(2);
+        $this->mockRelease();
         $stopId = $this->postJson($url, ['action' => 'engage'])->assertOk()->json('data.estop.event_id');
+        $this->completeStop();
         $release = ['action' => 'release', 'reason' => 'Вход проверен'];
         $this->postJson($url, $release)->assertStatus(409);
         $id = $this->postJson($url, $release + ['stop_event_id' => $stopId])
@@ -396,7 +410,6 @@ class ZoneEstopEndpointTest extends TestCase
     public function test_sensor_only_and_unidentified_nodes_are_not_confirmed_stops(): void
     {
         $zone = Zone::factory()->create();
-        $this->mockDelivery(1);
         DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'water_sensor']);
         $url = "/api/zones/{$zone->id}/estop";
         $this->actingAs(User::factory()->create(['role' => 'operator']))
@@ -404,11 +417,12 @@ class ZoneEstopEndpointTest extends TestCase
             ->assertJsonPath('data.estop.target_state', 'empty')
             ->assertJsonPath('data.estop.stop_status', 'failed');
         $unknown = DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'unknown']);
-        DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'light']);
+        $light = DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'light']);
         $this->postJson($url, ['action' => 'engage'])->assertOk()
             ->assertJsonPath('data.estop.target_state', 'unknown')
-            ->assertJsonPath('data.estop.unconfirmed_nodes', [$unknown->uid])
+            ->assertJsonPath('data.estop.unconfirmed_nodes', [$light->uid, $unknown->uid])
             ->assertJsonPath('data.estop.stop_status', 'failed');
+        $this->completeStop();
         $unknown->update(['zone_id' => null]);
         $this->getJson($url)->assertJsonPath('data.estop.target_state', 'unknown')
             ->assertJsonPath('data.estop.unconfirmed_nodes', [$unknown->uid])
@@ -435,14 +449,21 @@ class ZoneEstopEndpointTest extends TestCase
         $this->assertDatabaseHas('commands', ['node_id' => $node->id, 'cmd_id' => $entry['cmd_id']]);
     }
 
-    private function mockDelivery(int $count): void
+    private function completeStop(): void
     {
-        $this->mock(PythonBridgeService::class, function ($mock) use ($count): void {
-            $mock->shouldReceive('sendNodeCommand')->times($count)
+        $this->assertGreaterThan(0, Command::where('source', 'operator_estop')->where('status', 'QUEUED')
+            ->update(['status' => 'DONE']));
+    }
+
+    private function mockRelease(): void
+    {
+        $this->mock(PythonBridgeService::class, function ($mock): void {
+            $mock->shouldReceive('sendNodeCommand')->once()
                 ->andReturnUsing(function ($node, $payload, $id): string {
+                    $this->assertSame('exit_safe_mode', $payload['cmd']);
                     Command::create(['zone_id' => $node->zone_id, 'node_id' => $node->id,
                         'cmd_id' => $id, 'cmd' => $payload['cmd'], 'channel' => $payload['channel'],
-                        'status' => $payload['cmd'] === 'enter_safe_mode' ? 'DONE' : 'SENT']);
+                        'status' => 'SENT']);
 
                     return $id;
                 });

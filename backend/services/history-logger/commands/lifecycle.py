@@ -104,6 +104,9 @@ async def ensure_command_for_publish(
 
     if existing_rows:
         existing = existing_rows[0]
+        if existing.get("source") == "operator_estop":
+            # Only the version-checked STOP worker may consume this reservation.
+            raise HTTPException(status_code=409, detail="Reserved operator STOP command")
         if not existing.get("source") and command_source:
             try:
                 await execute(

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import HTTPException
@@ -50,6 +51,7 @@ async def publish_command_with_retry(
     zone_uid: str | None,
     log_context: dict[str, Any] | None = None,
     max_retries: int = MAX_PUBLISH_RETRIES,
+    check_reservation: Callable[[], Awaitable[None]] | None = None,
 ) -> dict:
     """Publish command в MQTT с retry/backoff, mark SENT + Laravel ACK + метриками.
 
@@ -63,6 +65,8 @@ async def publish_command_with_retry(
     last_error: Any = None
 
     async def admit() -> None:
+        if check_reservation is not None:
+            await check_reservation()
         await reject_if_operator_estop_active(
             zone_id=zone_id, cmd=cmd_name, params=payload.get("params"), fetch_fn=fetch,
             node_uid=node_uid, cmd_id=cmd_id, channel=channel,
