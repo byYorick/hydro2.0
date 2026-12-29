@@ -36,8 +36,8 @@ class ConfigSignatureService
 
         Log::debug('Config signed', [
             'node_id' => $node->id,
-            'node_uid' => $nodeUid,
-            'version' => $version,
+            'node_uid' => $node->uid,
+            'version' => $signedConfig['version'] ?? 1,
             'timestamp' => $timestamp,
         ]);
 
@@ -79,20 +79,8 @@ class ConfigSignatureService
             return false;
         }
 
-        // Проверка timestamp (не старше 60 секунд для конфигов)
-        $now = now()->timestamp;
-        if (abs($now - $timestamp) > 60) {
-            Log::warning('Config signature verification failed: timestamp expired', [
-                'node_id' => $node->id,
-                'node_uid' => $nodeUid,
-                'timestamp' => $timestamp,
-                'now' => $now,
-                'diff' => abs($now - $timestamp),
-            ]);
-
-            return false;
-        }
-
+        // Возраст ts не режется окном 60 секунд: retained/повторная доставка конфига допустима.
+        // Откат по уменьшению ts проверяет прошивка.
         $body = $config;
         unset($body['sig']);
         $payload = json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

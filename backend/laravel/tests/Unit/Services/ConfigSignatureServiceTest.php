@@ -75,23 +75,21 @@ class ConfigSignatureServiceTest extends TestCase
         $this->assertFalse($isValid);
     }
 
-    public function test_verify_signature_returns_false_for_expired_timestamp(): void
+    public function test_verify_signature_rejects_tampered_channel(): void
     {
         $node = new DeviceNode([
             'id' => 1,
             'uid' => 'nd-test-001',
             'type' => 'ph',
         ]);
-        $config = [
+        $signed = $this->service->signConfig($node, [
             'node_id' => $node->uid,
             'version' => 3,
-            'ts' => time() - 120, // 2 minutes ago (expired)
-            'sig' => 'some_signature',
-        ];
+            'channels' => [['name' => 'pump_acid']],
+        ]);
+        $signed['channels'] = [['name' => 'pump_base']];
 
-        $isValid = $this->service->verifySignature($node, $config);
-
-        $this->assertFalse($isValid);
+        $this->assertFalse($this->service->verifySignature($node, $signed));
     }
 
     public function test_verify_signature_returns_false_for_missing_fields(): void
