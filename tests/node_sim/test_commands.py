@@ -37,6 +37,19 @@ def test_dose_missing_ml_invalid():
     assert details["error"] == "Missing 'ml' parameter"
 
 
+def test_run_pump_zero_duration_stops_channel():
+    node = _make_node(NodeType.EC)
+    handler = CommandHandler(node, mqtt_client=None)
+    channel = next(iter(node.actuators))
+    node.set_actuator(channel, True, pwm_value=255)
+
+    status, details = handler._handle_run("run_pump", {"channel": channel, "duration_ms": 0})
+
+    assert status == CommandStatus.DONE
+    assert details["duration_ms"] == 0
+    assert node.get_actuator_state(channel).state is False
+
+
 def test_run_pump_applies_ec_change():
     node = _make_node(NodeType.EC)
     handler = CommandHandler(node, mqtt_client=None)

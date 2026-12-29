@@ -771,6 +771,14 @@ class CommandHandler:
         duration_ms = params.get("duration_ms", 0)
         correction_type = params.get("type")
         ml = params.get("ml")
+
+        # duration_ms=0 — идемпотентный stop. Старая прошивка ph/ec отвечает INVALID;
+        # импульс на ней всё равно кончается своим таймером.
+        if "duration_ms" in params and isinstance(duration_ms, (int, float)) and int(duration_ms) == 0 and ml is None:
+            if channel in self.node.actuators:
+                self.node.set_actuator(channel, False, pwm_value=0)
+            self.pump_states[channel] = False
+            return CommandStatus.DONE, {"details": f"Pump {channel} stopped", "duration_ms": 0, "channel": channel}
         
         # Проверяем, не запущен ли уже насос
         act_state = self.node.get_actuator_state(channel)

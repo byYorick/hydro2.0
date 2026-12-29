@@ -359,7 +359,7 @@ hydro/{gh}/{zone}/{node}/{channel}/command
 ```
 
 Правило для orchestration/runtime:
-- `run_pump` остаётся time-based командой с `duration_ms`;
+- `run_pump` остаётся time-based командой с `duration_ms`; `duration_ms=0` на ph/ec останавливает канал. Узел со старой прошивкой отвечает `INVALID`, импульс завершается таймером;
 - `dose` является канонической командой для pH/EC dosing и использует только `params.ml` как source of truth для объёма на ноде;
 - нода вычисляет `duration_ms = ceil(ml / ml_per_second * 1000)` по NodeConfig actuator channel и режет по `safe_limits.max_duration_ms`;
 - AE3 планирует `ml` по DB `pump_calibrations.ml_per_sec` и обязан clamp'ить до согласованного `max_dose_ms` (default 60_000 ms = firmware ph/ec node);

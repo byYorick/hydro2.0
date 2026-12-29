@@ -93,7 +93,8 @@ abs(now - ts) <= 10 секунд
 
 ### Команда run_pump:
 ```
-1 <= duration_ms <= _MAX_DURATION_MS_SANITY (300_000)
+0 <= duration_ms <= _MAX_DURATION_MS_SANITY (300_000)
+`duration_ms=0` допустим только для `run_pump` и означает stop канала. Для остальных команд ноль по-прежнему отвергается.
 ```
 HL ограничивает числовой `duration_ms` пятью минутами (`_MAX_DURATION_MS_SANITY`). AE3 planner для pH/EC dose использует default `pump_calibration.max_dose_ms=60_000` ms (firmware ph/ec node). На `timeout_ms` timed-start IRR (`pump_main/set_relay {state,timeout_ms,stage}`) этот HL cap **не распространяется**: параметры проверяют planner и IRR firmware.
 
@@ -192,7 +193,7 @@ sig == HMAC_SHA256(node_secret, canonical_json(command_without_sig))
 | Команда | Sanity-проверка прошивки | Дополнительно из NodeConfig |
 |---------|--------------------------|------------------------------|
 | dose | `params.ml > 0`, тип number | `safe_limits.max_duration_ms` per pump channel; нода считает duration из `ml_per_second`, при превышении cap — `details.duration_limited=true` |
-| run_pump | `params.duration_ms >= 1`, integer | `safe_limits.max_duration_ms`, `safe_limits.min_off_ms` |
+| run_pump | `params.duration_ms >= 0`, integer; `0` — stop | `safe_limits.max_duration_ms`, `safe_limits.min_off_ms` |
 | set_relay | `params.state ∈ {true,false}`; для timed-start IRR ноды поддерживается `duration_ms`/`timeout_ms+stage` | interlock checks для `pump_main` |
 | set_pwm | `params.duty` number `0..100` в `climate_node` / `test_node`; legacy `value` имеет разные шкалы (§4.2) | firmware проверяет finite/range; HL не преобразует params |
 | calibrate | `params.type ∈ {PH_4, PH_7, PH_10, EC_DRY, EC_84, EC_1413, ...}` (зависит от sensor type) | — |
