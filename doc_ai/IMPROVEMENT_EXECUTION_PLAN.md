@@ -2,7 +2,8 @@
 
 **Дата:** 2026-12-29
 **Статус:** plan. Пункт становится текущей работой только в рамках этого поручения.
-**Правило пункта:** цель, критерий приёмки, статус. Статусы: `todo`, `doing`, `done`, `blocked`.
+**Правило пункта:** цель, критерий приёмки, статус, исполнитель. Статусы: `todo`, `doing`, `done`, `blocked`.
+**Исполнители:** `я` — ядро AE3, этот агент. `Codex` — изолированные docs, CI и модуль `water_cycle`. Codex не берёт `ae3lite`. Промпты: `doc_ai/codex_prompts/`.
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.
 
@@ -16,67 +17,67 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: characterization до изменения логики.
 - Приёмка: unit-тесты DONE-only, fail-safe flow-path, пропуска mid-dose и `TopologyRegistry.validate` зелёные.
-- Статус: `done`. Проверка: `pytest -q tests/unit/test_ae3lite_characterization_safety.py` — 14 passed.
+- Статус: `done`. Исполнитель: `я`. Проверка: `pytest -q tests/unit/test_ae3lite_characterization_safety.py` — 14 passed.
 
 ### A2. Сделать граф workflow проверяемым
 
 - Цель: статические и динамические рёбра собраны в одном модуле; недостижимые стадии и тупики ловятся тестом.
 - Приёмка: `analyze_topology` для `two_tank`, `single_tank`, drip, lighting и diagnostics без unreachable/dead-end/missing refs.
-- Статус: `done`. Проверка: `pytest -q tests/unit/test_ae3lite_workflow_graph.py tests/unit/test_ae3lite_workflow_topology.py` — 40 passed.
+- Статус: `done`. Исполнитель: `я`. Проверка: `pytest -q tests/unit/test_ae3lite_workflow_graph.py tests/unit/test_ae3lite_workflow_topology.py` — 40 passed.
 
 ### A3. Fail-safe после внешней отмены flow-path
 
 - Цель: `cancelled` на стадии полива, наполнения, рециркуляции, долива или слива публикует OFF через history-logger и откатывает workflow, если зона не занята новой задачей.
 - Приёмка: unit-тест публикации, повтор без маркера при ошибке публикации, mid-dose не запускает flow-stop. Командный контракт не меняется.
-- Статус: `done`. Проверка: `pytest -q tests/unit/test_ae3lite_cancelled_flow_fail_safe.py` — 3 passed.
+- Статус: `done`. Исполнитель: `я`. Проверка: `pytest -q tests/unit/test_ae3lite_cancelled_flow_fail_safe.py` — 3 passed.
 
 ### A4. E-STOP по защёлке `zone_estop_sources`
 
 - Цель: активная защёлка останавливает check-стадию и коррекцию, даже если событие `storage_state` не прочиталось. Ошибка чтения — fail-closed.
 - Приёмка: unit-тесты latch, ошибки чтения и неактивной защёлки. Probe по-прежнему не продолжает stage после E-STOP.
-- Статус: `done`. Проверка: `pytest -q tests/unit/test_ae3lite_estop_latch.py` и существующие estop handler-тесты.
+- Статус: `done`. Исполнитель: `я`. Проверка: `pytest -q tests/unit/test_ae3lite_estop_latch.py` и существующие estop handler-тесты.
 
 ### A5. Один TopologyRegistry на runtime
 
 - Цель: убрать повторное создание реестра в safety и planning hot-path, сохранив тот же набор пакетов.
 - Приёмка: существующие topology-тесты зелёные; вызовы идут через общий accessor.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `я`.
 
 ### A6. Сверять переход стадии с графом
 
 - Цель: `WorkflowRouter` отклоняет `next_stage`, которого нет среди разрешённых рёбер текущей topology.
 - Приёмка: неизвестный переход даёт fail-closed, известные сценарии two_tank не меняются.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `я`.
 
 ### A7. Единый путь терминального завершения ready
 
 - Цель: `complete_ready`, `completed_run`, `completed_skip` завершают задачу одним helper, имена стадий и события сохраняются.
 - Приёмка: существующие router/handler тесты зелёные, внешний статус задачи не меняется.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `я`.
 
 ### A8. Убрать мёртвый `complete_on_ack`
 
 - Цель: не читать поле, которое контракт объявил no-op.
 - Приёмка: gateway по-прежнему ждёт только `DONE`.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `я`.
 
 ### A9. Документировать новый recovery отмены в ae3lite.md
 
 - Цель: защищённый контракт recovery совпадает с кодом после A3 и A4.
 - Приёмка: в `ae3lite.md` описаны cancelled fail-safe и проверка защёлки E-STOP.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `я`. Защищённый контракт AE3 остаётся у исполнителя ядра.
 
 ### A10. Полный AE suite на hydro_test
 
 - Цель: регрессия после A1–A9.
 - Приёмка: pytest automation-engine на схеме после миграций. Без схемы пункт остаётся `blocked` с причиной.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `я`.
 
 ### A11. Переписать correction/PID целиком
 
 - Цель: не входит в безопасный объём этой переработки.
 - Приёмка: не начинать без отдельного решения владельца.
-- Статус: `blocked` — отдельный агрохимический контур, ошибка дозы опаснее текущей сложности.
+- Статус: `blocked`. Исполнитель: не назначен. Причина: отдельный агрохимический контур, ошибка дозы опаснее текущей сложности.
 
 ## Часть B. Система вне AE3
 
@@ -84,40 +85,50 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: мёртвый обход history-logger не должен оставаться вызываемым.
 - Приёмка: нет `publish` команд вне HL; тест water_cycle обновлён или модуль удалён, если не используется runtime.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `Codex`. Промпт: `doc_ai/codex_prompts/B1_water_cycle_mqtt.md`.
 
 ### B2. Выровнять документальный drift mqtt-bridge 404/410
 
 - Цель: `backend/services/README.md` совпадает с кодом.
 - Приёмка: в README указан 404.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `Codex`. Промпт: `doc_ai/codex_prompts/B2_mqtt_bridge_readme.md`.
 
 ### B3. Сделать protocol-check строгим для контрактных тестов
 
 - Цель: `make protocol-check` не маскирует падение контрактных тестов.
 - Приёмка: команда завершается ненулевым кодом при падении контракта. Chaos можно оставить отдельным nightly, если это явно записано.
-- Статус: `todo`
+- Статус: `todo`. Исполнитель: `Codex`. Промпт: `doc_ai/codex_prompts/B3_protocol_check.md`.
 
 ### B4. Подпись NodeConfig
 
 - Цель: прошивка проверяет HMAC конфига.
-- Статус: `blocked` — нужна прошивка, стенд и решение владельца о rollout. Без железа нельзя проверить отказ неподписанного конфига.
+- Статус: `blocked`. Исполнитель: не назначен. Причина: нужна прошивка, стенд и решение владельца о rollout.
 
 ### B5. Разбор nightly Trivy
 
 - Цель: понять красный security scan.
-- Статус: `blocked` — нужен доступ к логам nightly и решение, какие CVE блокируют релиз.
+- Статус: `blocked`. Исполнитель: не назначен. Причина: нужен доступ к логам nightly и решение, какие CVE блокируют релиз.
 
 ### B6. Realhw E-STOP и полив
 
 - Цель: подтвердить A3/A4 на узле.
-- Статус: `blocked` — нужен физический `test_node` и MQTT 1884.
+- Статус: `blocked`. Исполнитель: не назначен. Причина: нужен физический `test_node` и MQTT 1884.
 
 ### B7. Production MQTT TLS и ACL
 
 - Цель: закрыть plaintext в prod.
-- Статус: `blocked` — нужен production-доступ и окно владельца.
+- Статус: `blocked`. Исполнитель: не назначен. Причина: нужен production-доступ и окно владельца.
+
+### B8. Выровнять guide LOGIC_ARCH, REPO_MAPPING и TELEMETRY_PIPELINE
+
+- Цель: обзорные guide совпадают с монорепозиторием и текущим ingest через history-logger.
+- Приёмка: нет описания командного Python Router в обход history-logger; пример телеметрии использует `metric_type`.
+- Статус: `todo`. Исполнитель: `Codex`. Промпт: `doc_ai/codex_prompts/B8_docs_drift.md`.
 
 ## Порядок
 
-A1 → A2 → A3 → A4 → A5 → A6 → A7 → A8 → A9 → A10, затем B1 → B2 → B3. B4–B7 и A11 не исполняются, пока блокер не снят.
+Ядро, последовательно: A1 → A2 → A3 → A4 → A5 → A6 → A7 → A8 → A9 → A10.
+
+Параллельно Codex: B1, B2, B3, B8. Эти пункты не трогают `ae3lite`.
+
+B4–B7 и A11 не исполняются, пока блокер не снят.
