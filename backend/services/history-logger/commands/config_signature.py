@@ -1,15 +1,26 @@
-"""Каноническая подпись NodeConfig. Строка должна совпадать с firmware config_signature.c."""
+"""Подпись NodeConfig по точным байтам опубликованного JSON без поля sig.
+
+Узел проверяет HMAC тех же байт, которые пришли по MQTT, после удаления
+хвостового поля sig. Повторная канонизация JSON на узле не нужна.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+from typing import Any
 
 
-def config_signature_payload(*, node_id: str, version: int, ts: int) -> str:
-    return f"{node_id}|{int(version)}|{int(ts)}"
+def config_signing_bytes(config: dict[str, Any]) -> bytes:
+    body = {key: value for key, value in config.items() if key != "sig"}
+    return json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def sign_node_config(*, secret: str, node_id: str, version: int, ts: int) -> str:
-    payload = config_signature_payload(node_id=node_id, version=version, ts=ts)
-    return hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+def sign_config_payload(*, secret: str, config: dict[str, Any]) -> str:
+    return hmac.new(secret.encode("utf-8"), config_signing_bytes(config), hashlib.sha256).hexdigest()
+
+
+def signed_config_wire_bytes(config: dict[str, Any]) -> bytes:
+    """Байты, которые publish_config_mqtt отправит после добавления sig."""
+    return json.dumps(config, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

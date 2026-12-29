@@ -324,20 +324,28 @@ static void node_config_handler_process_internal(
     {
         cJSON *sig_item = cJSON_GetObjectItem(config, "sig");
         cJSON *ts_item = cJSON_GetObjectItem(config, "ts");
-        cJSON *node_id_item = cJSON_GetObjectItem(config, "node_id");
-        cJSON *version_item = cJSON_GetObjectItem(config, "version");
-        const char *sig = (cJSON_IsString(sig_item) && sig_item->valuestring) ? sig_item->valuestring : NULL;
-        if (sig != NULL && sig[0] != '\0') {
+        bool has_sig = cJSON_IsString(sig_item) && sig_item->valuestring && sig_item->valuestring[0] != '\0';
+        bool required = config_storage_config_sig_required();
+        if (!config_signature_unsigned_allowed(required, has_sig)) {
+            ESP_LOGE(TAG, "Unsigned config rejected after signed config was accepted");
+            cJSON_Delete(config);
+            node_config_handler_publish_response("ERROR", "Config signature required", NULL, 0);
+            return;
+        }
+        if (has_sig) {
             char secret[128];
             secret[0] = '\0';
             if (node_command_handler_copy_node_secret(secret, sizeof(secret)) != ESP_OK) {
                 secret[0] = '\0';
             }
-            bool has_ts = cJSON_IsNumber(ts_item);
-            int64_t ts = has_ts ? (int64_t)ts_item->valuedouble : 0;
-            const char *node_id = cJSON_IsString(node_id_item) ? node_id_item->valuestring : "";
-            int version = cJSON_IsNumber(version_item) ? version_item->valueint : 0;
-            if (!config_signature_accept(node_id, version, has_ts, ts, sig, secret)) {
+            char *signed_json = (char *)malloc((size_t)data_len + 2);
+            bool ok = signed_json != NULL &&
+                      config_signature_verify_published(data, data_len, secret, signed_json, (size_t)data_len + 2);
+            free(signed_json);
+            int64_t ts = cJSON_IsNumber(ts_item) ? (int64_t)ts_item->valuedouble : 0;
+            int64_t last_ts = 0;
+            bool has_last = config_storage_get_config_ts(&last_ts);
+            if (!ok || !cJSON_IsNumber(ts_item) || !config_signature_ts_not_rollback(has_last, last_ts, ts)) {
                 ESP_LOGE(TAG, "Config signature rejected");
                 cJSON_Delete(config);
                 node_config_handler_publish_response("ERROR", "Config signature invalid", NULL, 0);
@@ -430,6 +438,15 @@ static void node_config_handler_process_internal(
     config_apply_result_init(&result);
     
     esp_err_t apply_err = node_config_handler_apply_with_result(config, previous_config, &result);
+    if (apply_err == ESP_OK) {
+        cJSON *applied_sig = cJSON_GetObjectItem(config, "sig");
+        cJSON *applied_ts = cJSON_GetObjectItem(config, "ts");
+        if (cJSON_IsString(applied_sig) && applied_sig->valuestring && applied_sig->valuestring[0] != '\0' &&
+            cJSON_IsNumber(applied_ts)) {
+            (void)config_storage_mark_config_sig_required();
+            (void)config_storage_set_config_ts((int64_t)applied_ts->valuedouble);
+        }
+    }
     if (apply_err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to apply config: %s", esp_err_to_name(apply_err));
         cJSON_Delete(config);

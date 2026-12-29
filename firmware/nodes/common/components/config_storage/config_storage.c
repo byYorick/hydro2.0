@@ -1620,6 +1620,46 @@ esp_err_t config_storage_factory_reset(void) {
     return err;
 }
 
+bool config_storage_config_sig_required(void) {
+    if (s_nvs_handle == 0) {
+        return false;
+    }
+    uint8_t required = 0;
+    if (nvs_get_u8(s_nvs_handle, "cfg_sig_req", &required) != ESP_OK) {
+        return false;
+    }
+    return required == 1;
+}
+
+esp_err_t config_storage_mark_config_sig_required(void) {
+    if (s_nvs_handle == 0) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = nvs_set_u8(s_nvs_handle, "cfg_sig_req", 1);
+    if (err == ESP_OK) {
+        err = nvs_commit(s_nvs_handle);
+    }
+    return err;
+}
+
+bool config_storage_get_config_ts(int64_t *ts_out) {
+    if (!ts_out || s_nvs_handle == 0) {
+        return false;
+    }
+    return nvs_get_i64(s_nvs_handle, "cfg_ts", ts_out) == ESP_OK;
+}
+
+esp_err_t config_storage_set_config_ts(int64_t ts) {
+    if (s_nvs_handle == 0) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = nvs_set_i64(s_nvs_handle, "cfg_ts", ts);
+    if (err == ESP_OK) {
+        err = nvs_commit(s_nvs_handle);
+    }
+    return err;
+}
+
 void config_storage_deinit(void) {
     if (s_nvs_handle != 0) {
         nvs_close(s_nvs_handle);

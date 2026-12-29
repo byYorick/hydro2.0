@@ -62,28 +62,63 @@ static bool hex_equal(const char *a, const char *b)
     return diff == 0;
 }
 
-bool config_signature_accept(
-    const char *node_id,
-    int version,
-    bool has_ts,
-    int64_t ts,
-    const char *sig,
-    const char *secret)
+bool config_signature_verify_published(
+    const char *data,
+    int data_len,
+    const char *secret,
+    char *signed_out,
+    size_t signed_out_size)
 {
-    /* Нет подписи: старый publisher и уже развёрнутые узлы продолжают принимать конфиг. */
-    if (sig == NULL || sig[0] == '\0') {
+    if (!data || data_len < 8 || !secret || secret[0] == '\0' || !signed_out) {
+        return false;
+    }
+    const char *marker = NULL;
+    for (int i = 0; i + 8 < data_len; ++i) {
+        if (memcmp(data + i, ",\"sig\":\"", 8) == 0) {
+            marker = data + i;
+        }
+    }
+    if (!marker) {
+        return false;
+    }
+    const char *sig = marker + 8;
+    const char *end = sig;
+    while (end < data + data_len && *end != '"') {
+        end++;
+    }
+    if (end >= data + data_len || (end - sig) != 64) {
+        return false;
+    }
+    size_t prefix_len = (size_t)(marker - data);
+    if (prefix_len + 2 > signed_out_size) {
+        return false;
+    }
+    memcpy(signed_out, data, prefix_len);
+    signed_out[prefix_len] = '}';
+    signed_out[prefix_len + 1] = '\0';
+
+    char expected[65];
+    if (!config_signature_hmac_hex(secret, signed_out, expected, sizeof(expected))) {
+        return false;
+    }
+    char got[65];
+    memcpy(got, sig, 64);
+    got[64] = '\0';
+    return hex_equal(got, expected);
+}
+
+bool config_signature_unsigned_allowed(bool signature_required, bool has_sig)
+{
+    if (has_sig) {
         return true;
     }
-    if (!has_ts || !secret || secret[0] == '\0' || !node_id || node_id[0] == '\0') {
-        return false;
+    return !signature_required;
+}
+
+bool config_signature_ts_not_rollback(bool has_last_ts, int64_t last_ts, int64_t ts)
+{
+    if (!has_last_ts) {
+        return true;
     }
-    char payload[160];
-    if (config_signature_payload(node_id, version, ts, payload, sizeof(payload)) < 0) {
-        return false;
-    }
-    char expected[65];
-    if (!config_signature_hmac_hex(secret, payload, expected, sizeof(expected))) {
-        return false;
-    }
-    return hex_equal(sig, expected);
+    return ts >= last_ts;
 }

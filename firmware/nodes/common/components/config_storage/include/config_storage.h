@@ -108,6 +108,12 @@ bool config_storage_node_secret_changed(const struct cJSON *incoming, const stru
  */
 bool config_storage_exists(void);
 
+/** Узел уже принял подписанный NodeConfig и больше не принимает unsigned. */
+bool config_storage_config_sig_required(void);
+esp_err_t config_storage_mark_config_sig_required(void);
+bool config_storage_get_config_ts(int64_t *ts_out);
+esp_err_t config_storage_set_config_ts(int64_t ts);
+
 /**
  * @brief Получение JSON конфигурации
  * 

@@ -9,16 +9,7 @@
 extern "C" {
 #endif
 
-/** Каноническая строка подписи NodeConfig: node_id|version|ts. */
-int config_signature_payload(
-    const char *node_id,
-    int version,
-    int64_t ts,
-    char *out,
-    size_t out_size
-);
-
-/** HMAC-SHA256 hex. Совпадает с history-logger и ConfigSignatureService. */
+/** HMAC-SHA256 hex через mbedTLS. */
 bool config_signature_hmac_hex(
     const char *secret,
     const char *payload,
@@ -27,19 +18,23 @@ bool config_signature_hmac_hex(
 );
 
 /**
- * Проверка подписи конфига.
- * Подпись отсутствует — принять (совместимость со старым publisher).
- * Подпись есть — секрет обязателен, HMAC должен совпасть.
- * Возраст ts не проверяется: retained MQTT-конфиг переживает окно 60 с.
+ * Проверить HMAC точных MQTT-байт NodeConfig.
+ * Поле sig должно быть последним. Подписанные байты — payload без этого поля.
+ * signed_out получает восстановленный JSON без sig; буфер не меньше data_len.
  */
-bool config_signature_accept(
-    const char *node_id,
-    int version,
-    bool has_ts,
-    int64_t ts,
-    const char *sig,
-    const char *secret
+bool config_signature_verify_published(
+    const char *data,
+    int data_len,
+    const char *secret,
+    char *signed_out,
+    size_t signed_out_size
 );
+
+/** После первой принятой подписи unsigned конфиг отвергается. */
+bool config_signature_unsigned_allowed(bool signature_required, bool has_sig);
+
+/** ts меньше уже принятого — откат retained-конфига. Равный ts допустим. */
+bool config_signature_ts_not_rollback(bool has_last_ts, int64_t last_ts, int64_t ts);
 
 #ifdef __cplusplus
 }

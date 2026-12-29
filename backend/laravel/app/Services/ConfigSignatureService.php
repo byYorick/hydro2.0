@@ -27,16 +27,12 @@ class ConfigSignatureService
             throw new \RuntimeException('Node secret not configured. Cannot sign config.');
         }
 
-        // Создаем строку для подписи: node_uid|version|timestamp
-        $nodeUid = $config['node_id'] ?? $config['node_uid'] ?? $node->uid;
-        $version = $config['version'] ?? 1;
-        $payload = $nodeUid.'|'.$version.'|'.$timestamp;
+        $signedConfig = $config;
+        unset($signedConfig['sig']);
+        $signedConfig['ts'] = $timestamp;
+        $payload = json_encode($signedConfig, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $signature = hash_hmac('sha256', $payload, $secret);
-
-        $signedConfig = array_merge($config, [
-            'ts' => $timestamp,
-            'sig' => $signature,
-        ]);
+        $signedConfig['sig'] = $signature;
 
         Log::debug('Config signed', [
             'node_id' => $node->id,
@@ -97,7 +93,9 @@ class ConfigSignatureService
             return false;
         }
 
-        $payload = $nodeUid.'|'.$version.'|'.$timestamp;
+        $body = $config;
+        unset($body['sig']);
+        $payload = json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $expectedSignature = hash_hmac('sha256', $payload, $secret);
 
         $isValid = hash_equals($expectedSignature, $signature);

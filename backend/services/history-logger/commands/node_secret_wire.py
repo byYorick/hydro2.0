@@ -112,17 +112,9 @@ def prepare_node_config_for_mqtt(
     if secret:
         import time
 
-        from commands.config_signature import sign_node_config
+        from commands.config_signature import sign_config_payload
 
-        raw_version = config.get("version")
-        version = int(raw_version) if raw_version is not None else 1
-        timestamp = int(time.time())
-        node_id = str(config.get("node_id") or node_uid)
-        config["ts"] = timestamp
-        config["sig"] = sign_node_config(
-            secret=secret,
-            node_id=node_id,
-            version=version,
-            ts=timestamp,
-        )
+        config.pop("sig", None)
+        config["ts"] = int(time.time())
+        config["sig"] = sign_config_payload(secret=secret, config=config)
     return config
