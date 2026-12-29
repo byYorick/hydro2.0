@@ -217,11 +217,13 @@ async def _subscriber(port, client_id, point, topic):
 
 
 async def _read_until(process, marker):
+    recent = []
     async with asyncio.timeout(10):
         while line := await process.stdout.readline():
-            if marker in line.decode():
+            recent = [*recent[-4:], line.decode(errors="replace").strip()]
+            if marker in recent[-1]:
                 return
-        raise AssertionError(f"Child exited before {marker}")
+        raise AssertionError(f"Child exited before {marker}: {recent}")
 
 
 @pytest.mark.asyncio
@@ -229,14 +231,14 @@ async def _read_until(process, marker):
                     reason="T13 requires a local Mosquitto 2 broker and clients")
 @pytest.mark.parametrize("point", ["before_commit", "after_commit", "after_puback"])
 @pytest.mark.parametrize("kind", ["event", "command_response"])
-async def test_kill_and_resume_persistent_session(site, point, kind, tmp_path, capsys):
+async def test_kill_and_resume_persistent_session(site, point, kind, capsys):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    config = tmp_path / "mosquitto.conf"
-    config.write_text(f"listener {port} 127.0.0.1\nallow_anonymous true\nlog_dest stderr\nlog_type all\n")
+    # Mosquitto 2 runs in loopback-only mode without a config. Avoid reading
+    # pytest temp files from a packaged broker confined by AppArmor.
     broker = await asyncio.create_subprocess_exec(
-        "mosquitto", "-c", str(config), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        "mosquitto", "-p", str(port), "-v", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
     )
     client_id = f"t13-{site.uid}"
     topic = site.prefix + "storage_state/" + kind
