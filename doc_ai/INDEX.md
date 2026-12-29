@@ -37,6 +37,8 @@
 | [14_GROWING_REFERENCE](14_GROWING_REFERENCE/README.md) | Агрономические и аппаратные справочники выращивания |
 | [adr](adr/README.md) | Архитектурные решения (`proposed`): перечень систем, общий бак, fail-safe «всё off», MQTT prod |
 
+Разбор 2026-12-29, графы AE3 и план исполнения: [SYSTEM_REVIEW_2026_12_29.md](SYSTEM_REVIEW_2026_12_29.md), [AE3_WORKFLOW_GRAPHS.md](AE3_WORKFLOW_GRAPHS.md), [IMPROVEMENT_EXECUTION_PLAN.md](IMPROVEMENT_EXECUTION_PLAN.md).
+
 ## Защищённые контракты
 
 - [MQTT_SPEC_FULL.md](03_TRANSPORT_MQTT/MQTT_SPEC_FULL.md) и [MQTT_NAMESPACE.md](03_TRANSPORT_MQTT/MQTT_NAMESPACE.md) — wire-протокол и топики.

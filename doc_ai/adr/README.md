@@ -73,5 +73,7 @@ Hydro2 БД, прошивка). Критерии приёмки проверяе
 | [ADR-0002](ADR-0002-solution-resource.md) | `proposed` | Группа зон на общем баке и уровень площадки |
 | [ADR-0003](ADR-0003-failsafe-state.md) | `proposed` | Единый fail-safe: при потере связи всё off |
 | [ADR-0004](ADR-0004-mqtt-prod-auth.md) | `proposed` | Учётка на узел, ключ обёртки, TLS в prod |
+| [ADR-0005](ADR-0005-ae3-incremental-rework.md) | `proposed` | Поэтапная переработка AE3 без замены FSM |
+| [ADR-0006](ADR-0006-cancelled-task-fail-safe.md) | `proposed` | Отмена задачи останавливает flow-path |
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.
