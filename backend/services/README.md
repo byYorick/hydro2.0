@@ -48,7 +48,7 @@ PYTHONPATH=/home/georgiy/esp/hydro/hydro2.0/backend/services \
 POST http://localhost:9300/commands
 ```
 
-Не вызывать `POST http://localhost:9000/bridge/zones/{zone_id}/commands` — это не command path (`mqtt-bridge` отвечает 410, роуты живут до P1).
+В `mqtt-bridge` удалены маршруты команд и конфигурации. Запросы к ним, включая `POST http://localhost:9000/bridge/zones/{zone_id}/commands`, возвращают `404 Not Found`.
 
 ### mqtt-bridge (ops probe, порт 9000)
 
