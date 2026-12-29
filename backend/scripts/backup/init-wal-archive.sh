@@ -1,28 +1,12 @@
-#!/bin/bash
-# PostgreSQL Init Script для настройки WAL архивирования
-# Этот скрипт выполняется при первой инициализации БД
-
-set -euo pipefail
-
-# Создание директории для WAL архива
-mkdir -p /wal_archive
-chmod 700 /wal_archive
-
-# Настройка PostgreSQL для WAL архивирования
-# Этот скрипт будет выполнен через docker-entrypoint-initdb.d
-cat > /docker-entrypoint-initdb.d/01-wal-archive.sh <<'INITEOF'
-#!/bin/bash
-set -e
-
-# Настройка WAL архивирования через ALTER SYSTEM
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
-    ALTER SYSTEM SET archive_mode = 'on';
-    ALTER SYSTEM SET wal_level = 'replica';
-    ALTER SYSTEM SET archive_command = 'test ! -f /wal_archive/%f && cp %p /wal_archive/%f';
-EOSQL
-INITEOF
-
-chmod +x /docker-entrypoint-initdb.d/01-wal-archive.sh
-
-echo "WAL архивирование настроено"
-
+#!/bin/sh
+# Production DB entrypoint, including restarts with existing PGDATA.
+set -eu
+if [ "$1" = postgres ]; then
+    # Change only the dedicated volume root. Never rewrite existing segments.
+    chown postgres:postgres /wal_archive
+    chmod 0700 /wal_archive
+    # The source bind mount may be readable only by root (checkout umask 077).
+    install -m 0555 /wal_archive.sh /usr/local/bin/wal_archive.sh
+    install -m 0555 /wal_status.sh /usr/local/bin/wal_status.sh
+fi
+exec docker-entrypoint.sh "$@"

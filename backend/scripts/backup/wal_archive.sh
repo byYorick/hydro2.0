@@ -1,55 +1,25 @@
-#!/bin/bash
-# WAL Archive Script
-# Архивирует WAL файлы PostgreSQL (вызывается PostgreSQL через archive_command)
+#!/bin/sh
+# PostgreSQL supplies %p relative to PGDATA. Keep retention outside the archiver.
+set -eu
+umask 077
+source_path=${1:?missing WAL path}
+dir=${WAL_ARCHIVE_DIR:-/wal_archive}
+name=${source_path##*/}
+target=$dir/$name
+[ -f "$source_path" ] && [ -s "$source_path" ] || exit 1
 
-set -euo pipefail
-
-# Параметры
-WAL_FILE="${1:-}"
-WAL_ARCHIVE_DIR="${WAL_ARCHIVE_DIR:-/wal_archive}"
-RETENTION_DAYS="${WAL_RETENTION_DAYS:-7}"
-
-# Логирование
-log() {
-    echo "[$(date +'%Y-%m-%d %H:%M:%S')] $1" >> "${WAL_ARCHIVE_DIR}/archive.log"
-}
-
-error() {
-    echo "[ERROR] $1" >&2
-    log "ERROR: $1"
-}
-
-# Проверка параметров
-if [ -z "${WAL_FILE}" ]; then
-    error "WAL файл не указан"
+if [ ! -e "$target" ]; then
+    tmp=$(mktemp "$dir/.$name.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    cp "$source_path" "$tmp"
+    sync "$tmp"
+    # Publish atomically without replacing a concurrent writer.
+    ln -T "$tmp" "$target" || [ -f "$target" ]
+fi
+if [ -L "$target" ] || [ ! -f "$target" ] || ! cmp -s "$source_path" "$target"; then
+    echo "WAL archive conflict or unreadable segment: $name" >&2
     exit 1
 fi
-
-# Создание директории архива, если не существует
-mkdir -p "${WAL_ARCHIVE_DIR}"
-
-# Копирование WAL файла
-if [ -f "${WAL_FILE}" ]; then
-    WAL_NAME=$(basename "${WAL_FILE}")
-    ARCHIVE_PATH="${WAL_ARCHIVE_DIR}/${WAL_NAME}"
-    
-    if cp "${WAL_FILE}" "${ARCHIVE_PATH}"; then
-        log "WAL файл заархивирован: ${WAL_NAME}"
-        
-        # Сжатие старых WAL файлов (старше 1 дня)
-        find "${WAL_ARCHIVE_DIR}" -name "*.wal" -type f -mtime +1 ! -name "*.gz" -exec gzip {} \; 2>/dev/null || true
-        
-        # Удаление старых WAL файлов (старше retention дней)
-        find "${WAL_ARCHIVE_DIR}" -name "*.wal.gz" -type f -mtime +${RETENTION_DAYS} -delete 2>/dev/null || true
-        find "${WAL_ARCHIVE_DIR}" -name "*.wal" -type f -mtime +${RETENTION_DAYS} -delete 2>/dev/null || true
-        
-        exit 0
-    else
-        error "Ошибка при копировании WAL файла: ${WAL_FILE}"
-        exit 1
-    fi
-else
-    error "WAL файл не найден: ${WAL_FILE}"
-    exit 1
-fi
-
+# Also sync on retry after an interrupted publication.
+sync "$target"
+sync "$dir"
