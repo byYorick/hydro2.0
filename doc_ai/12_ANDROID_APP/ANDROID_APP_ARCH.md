@@ -36,6 +36,6 @@ Room DAOs и старые repository/use-case/ViewModel цепочки оста�
 - Подтверждение алерта через `PATCH /api/alerts/{id}/ack`.
 - Принудительный полив через product command `FORCE_IRRIGATION`, перевод зоны в `manual`, перезапуск ноды и переключение relay channel.
 - Полный редактор рецептов, lifecycle grow-cycle, history charts и push notifications не подключены в текущих operator screens.
-- Provisioning экран существует, но его `/api/provision` несовместим с ESP32 portal `/wifi/connect`; рабочий браузерный путь описан в [ANDROID_APP_API_INTEGRATION.md](ANDROID_APP_API_INTEGRATION.md).
+- Provisioning отправляет `POST http://192.168.4.1/wifi/connect` с `ssid`, `password`, `mqtt_host`, `mqtt_port`, как firmware setup portal. Аппаратная проверка остаётся в чеклисте.
 
 Изменения команд и прав всегда сверяются с Laravel: доступная кнопка не заменяет backend authorization. Архитектура не разрешает публиковать MQTT из приложения.
