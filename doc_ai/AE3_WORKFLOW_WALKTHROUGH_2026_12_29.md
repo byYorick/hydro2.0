@@ -1,37 +1,48 @@
 # Проход по workflow AE3
 
 **Дата:** 2026-12-29
-**Статус:** guide.
+**Статус:** guide. Исполняемый граф — `workflow_topology.py`.
 
-## two_tank, single_tank, two_tank_drip_substrate_trays
+Проверены стадии, `next_stage`, correction-ветки и fail-safe. Новых упрощений, которые сохраняют safety и не ломают события оператора, в этом проходе нет. Ниже причина по каждому контуру.
 
-Граф: startup, clean fill, solution fill, prepare recirculation, irrigation, topup, drain, correction. Проверены fail-safe prefixes в `flow_path_guard.py` и topology pack `fail_safe_on_flow=True`.
+## two_tank
 
-Сделано:
-- отмена, fail, stale и startup recovery на mid-dose гасят насосы ph/ec и flow-path;
-- без зеркала узла доза не планируется длиннее 60 с.
+47 стадий. Старт выбирает clean fill или solution fill. Check-стадии держат timeout, source empty и leak отдельными stop-планами, чтобы terminal error оставался различим в событиях. Слить эти stop-стадии в одну нельзя: у них разные `terminal_error` и разные тексты для оператора.
 
-Не менялось: порядок стадий, operator confirm, terminal stop планы. Они уже fail-closed и покрыты тестами. Переписывать граф новым движком не стал: safety-ветки держатся существующими тестами.
+`prepare_recirculation_check` при успехе коррекции идёт в stop_to_ready, при исчерпании окна — обратно в check. Это не дубль: окно ограничено отдельно от химического успеха.
+
+`irrigation_check` возвращается в себя после `irrigation_pump_stop` и после коррекции. Имена стадий разные, потому что pump stop — отдельный command plan, а correction — вложенный цикл. Схлопывание скрыло бы, какой насосный импульс уже завершён.
+
+`manual_hold` общий для manual/semi. Возврат полива идёт в `irrigation_stop_to_ready` без повторного импульса. Это уже минимальный безопасный путь.
+
+## single_tank
+
+Тот же граф без `clean_fill_*`. Отдельная оптимизация не нужна: отличие только в отсутствии чистого бака.
+
+## two_tank_drip_substrate_trays
+
+Тот же stage graph, другой `irrigation_binding`. Менять стадии ради имени binding нельзя: план команд полива отличается, граф нет.
+
+## Раствор: drain, refill confirm, topup
+
+`await_operator_drain_confirm` и `await_operator_refill_confirm` — операторские ворота. Их нельзя убрать в автоматический переход: semi-auto требует подтверждения.
+
+Topup имеет guard, start, check, stop, complete и три terminal stop. Guard пропускает start, если долив не нужен. Terminal stop разделены по причине. Объединение потеряет код ошибки.
 
 ## lighting_tick
 
-Одна стадия `apply`, command batch, `fail_safe_on_flow=False`. Поливный OFF к свету не применяется. Отдельного дефекта в этом проходе не найдено.
+Одна стадия `apply`, один command batch, без flow-path. Упрощать нечего. Fail-safe полива к свету не применяется.
 
 ## generic_cycle_start
 
-Диагностический command batch без гидравлики. Flow fail-safe не нужен.
+Одна диагностическая стадия `startup`. Гидравлики нет.
 
 ## greenhouse climate
 
-Отдельный контур `greenhouse_climate/`, не stage graph зоны. `exhaust_fan_on` при несвежем датчике возвращает False. Команды идут через history-logger. Переписывать decision engine без новых полевых данных не стал.
+Отдельный tick, не zone stage graph. Решение rule-based: при несвежем датчике вытяжка выключается. Lease на теплицу отдельный от zone lease. Переписывать decision engine без новых полевых порогов не стал.
 
-## Коррекция
+## Коррекция внутри гидравлики
 
-См. `AE3_CORRECTION_PID_REVIEW.md`. Формула PID сохранена. Закрыты stop дозы и потолок без зеркала узла.
+`corr_activate → wait_stable → check → dose/wait → check → deactivate`. Последовательность нужна, чтобы доза не шла по нестабильному датчику и чтобы EC и pH не дозировались одним неподтверждённым шагом. Формула PID разобрана в `AE3_CORRECTION_PID_REVIEW.md`.
 
-## Подсистемы вне AE3
-
-- NodeConfig HMAC: mbedTLS, общие векторы, совместимость с узлами без проверки подписи.
-- `duration_ms=0`: HL, sim, ph/ec. Старая прошивка отвечает INVALID, импульс кончается таймером.
-- B1/B2/B3/B8 остаются у Codex.
-- Android provisioning и живой MQTT TLS — чеклист железа, не правка контракта в этом проходе.
+Сделанные safety-правки этого цикла: stop дозы, flow OFF на mid-dose, потолок 60 с без зеркала узла.
