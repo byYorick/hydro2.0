@@ -73,8 +73,7 @@ class CommandGatewayCommandExecution:
         recovery_resume_marker: Mapping[str, Any] | None = None,
         await_terminal: bool = True,
     ) -> Mapping[str, Any]:
-        # complete_on_ack устарел для mutating-команд: terminal success только по DONE (протокол 2.0).
-        _ = self._ports.complete_on_ack(command)
+        # complete_on_ack не читается: terminal success только по DONE (протокол 2.0).
         planned = self._ports.enrich_command_payload(
             task=task,
             command=command,

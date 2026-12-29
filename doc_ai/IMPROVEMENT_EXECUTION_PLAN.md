@@ -59,7 +59,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: не читать поле, которое контракт объявил no-op.
 - Приёмка: gateway по-прежнему ждёт только `DONE`.
-- Статус: `todo`. Исполнитель: `я`.
+- Статус: `done`. Исполнитель: `я`. Проверка: полный AE suite `2055 passed`. Поле payload сохранено, gateway его больше не читает.
 
 ### A9. Документировать новый recovery отмены в ae3lite.md
 
