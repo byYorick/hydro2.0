@@ -1,86 +1,41 @@
-# REPO_MAPPING.md
-# Соответствие документации 2.0 и реальных репозиториев
+# Карта монорепозитория Hydro 2.0
 
-Документ описывает, как файлы документации Hydro 2.0
-соотносятся с реальными репозиториями кода.
-
+Это обзорное руководство связывает разделы [документации](../INDEX.md) с кодом.
+Все пути в таблице указаны от корня монорепозитория.
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.
-Breaking-change: обратная совместимость со старыми форматами и алиасами не поддерживается.
 
----
+## Где искать код
 
-## 1. Общие принципы
+| Компонент | Путь | Документация |
+|---|---|---|
+| Прошивки и общие компоненты ESP32 | [`firmware/`](../../firmware/) | [Устройства и прошивки](../02_HARDWARE_FIRMWARE/README.md) |
+| Laravel, API, планировщик и миграции | [`backend/laravel/`](../../backend/laravel/) | [Серверная часть](../04_BACKEND_CORE/README.md), [модель данных](../05_DATA_AND_STORAGE/DATA_MODEL_REFERENCE.md) |
+| Интерфейс Vue | [`backend/laravel/resources/js/`](../../backend/laravel/resources/js/) | [Веб-интерфейс](../07_FRONTEND/README.md) |
+| Сервисы Python и общая библиотека | [`backend/services/`](../../backend/services/) | [Архитектура сервисов Python](../04_BACKEND_CORE/PYTHON_SERVICES_ARCH.md) |
+| Мобильное приложение | [`mobile/`](../../mobile/), проект [`mobile/app/android/`](../../mobile/app/android/) | [Android](../12_ANDROID_APP/README.md) |
 
-1. Документация 2.0 — это **источник требований и архитектуры**.
-2. Реальные репозитории должны:
- - содержать ссылку на релевантные .md-файлы,
- - по возможности повторять структуру (папки `backend/`, `firmware/`, `mobile/app/android/` и т.п.).
+## Прошивки узлов
 
----
+В [`firmware/nodes/`](../../firmware/nodes/) находятся проекты узлов
+[pH](../../firmware/nodes/ph_node/), [EC](../../firmware/nodes/ec_node/),
+[климата](../../firmware/nodes/climate_node/), [освещения](../../firmware/nodes/light_node/),
+[насосов](../../firmware/nodes/pump_node/), [реле](../../firmware/nodes/relay_node/)
+и [полива с накопительным баком](../../firmware/nodes/storage_irrigation_node/).
+Общие компоненты ESP-IDF расположены в [`firmware/nodes/common/components/`](../../firmware/nodes/common/components/).
 
-## 2. Примерное соответствие (логические зоны)
+Для работы с прошивками см. [правила разработки на C](../02_HARDWARE_FIRMWARE/ESP32_C_CODING_STANDARDS.md)
+и [профили SDKCONFIG](../02_HARDWARE_FIRMWARE/SDKCONFIG_PROFILES.md).
 
-> Примечание: конкретные URL/имена репозиториев должны быть подставлены
-> под фактическую инфраструктуру (GitHub/GitLab/локальный сервер).
+## Телеметрия и команды
 
-### 2.1. Прошивка узлов
+- [history-logger](../../backend/services/history-logger/) принимает сообщения узлов,
+  пишет телеметрию в PostgreSQL и публикует команды в MQTT.
+- [automation-engine](../../backend/services/automation-engine/) выполняет задачи
+  [AE3](../04_BACKEND_CORE/ae3lite.md) и передаёт команды в [API history-logger](../04_BACKEND_CORE/HISTORY_LOGGER_API.md).
+- [mqtt-bridge](../../backend/services/mqtt-bridge/) обслуживает метрики и проверку доступности узлов.
+- [telemetry-aggregator](../../backend/services/telemetry-aggregator/) рассчитывает агрегаты измерений.
 
-- Документация:
- - `02_HARDWARE_FIRMWARE/*`
-- Репозитории:
- - `<firmware_ph_repo>` — прошивка pH-ноды;
- - `<firmware_ec_repo>` — прошивка EC-ноды;
- - `<firmware_climate_repo>` — прошивка климат-ноды;
- - `<firmware_light_repo>` — прошивка ноды света.
-
-Каждый репозиторий должен иметь:
-
-- ссылку на `../02_HARDWARE_FIRMWARE/ESP32_C_CODING_STANDARDS.md`;
-- ссылку на `../02_HARDWARE_FIRMWARE/SDKCONFIG_PROFILES.md`;
-- ссылку на специфику ноды (`PH_NODE_SPEC`, `EC_NODE_SPEC` и т.п., если есть).
-
-### 2.2. Backend
-
-- Документация:
- - `04_BACKEND_CORE/*`
- - `05_DATA_AND_STORAGE/*`
- - `03_TRANSPORT_MQTT/*`
-- Репозиторий:
- - `<backend_repo>`
-
-Внутри backend-репозитория:
-
-- README с ссылками на:
- - `../04_BACKEND_CORE/BACKEND_ARCH_FULL.md`
- - `../05_DATA_AND_STORAGE/DATA_MODEL_REFERENCE.md`
- - `../03_TRANSPORT_MQTT/MQTT_SPEC_FULL.md`
- - `../03_TRANSPORT_MQTT/BACKEND_NODE_CONTRACT_FULL.md`
-
-### 2.3. Android-приложение
-
-- Документация:
- - `12_ANDROID_APP/*`
-- Репозиторий:
- - `<android_app_repo>`
-
----
-
-## 3. Тэги/ветки и версии
-
-Рекомендуется:
-
-- Для каждого релиза версии 2.0 создавать тег:
- - `v2.0.x-firmware-ph`
- - `v2.0.x-backend`
- - `v2.0.x-android`
-- В документации хранить соответствие:
- - какая версия доков соответствует какому набору тегов в коде.
-
----
-
-## 4. Требования к ИИ-агенту
-
-1. При генерации инструкций/патчей указывать, в какой репозиторий и в какую папку
- они должны быть применены.
-2. Не создавать новую структуру репозитория, если это не согласовано в документации.
+Топики и сообщения описаны в [спецификации MQTT](../03_TRANSPORT_MQTT/MQTT_SPEC_FULL.md).
+Например, схему телеметрии можно сверить в [общей библиотеке](../../backend/services/common/schemas/telemetry.schema.json)
+и [прошивке](../../firmware/schemas/telemetry.schema.json).
