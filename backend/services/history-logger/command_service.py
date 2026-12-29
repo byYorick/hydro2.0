@@ -85,7 +85,9 @@ def _validate_command_params(*, cmd: str, params: dict) -> None:
         params.get("duration_ms") if isinstance(params.get("duration_ms"), (int, float)) else None
     )
     if duration_ms is not None:
-        if int(duration_ms) <= 0:
+        # duration_ms=0 на run_pump — идемпотентный stop дозирующего насоса.
+        stop_pulse = cmd == "run_pump" and int(duration_ms) == 0
+        if int(duration_ms) < 0 or (int(duration_ms) == 0 and not stop_pulse):
             raise ValueError(
                 f"command {cmd} params.duration_ms={duration_ms} must be positive"
             )

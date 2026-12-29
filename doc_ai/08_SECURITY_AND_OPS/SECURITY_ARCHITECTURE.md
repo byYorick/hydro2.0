@@ -109,7 +109,7 @@ ACL (`backend/services/mqtt-bridge/acl`):
 
 **Контракт:** Узлы ESP32 должны проверять подпись и timestamp (не старше 60 секунд).
 
-**Status: planned / not implemented.** В актуальной прошивке HMAC-верификация **config** в `node_config_handler.c` не реализована — handler принимает push-конфиг и обрабатывает payload без проверки `sig`/`ts`. Безопасность config-канала пока обеспечивается косвенно: ACL MQTT-брокера + закрытая внутренняя сеть. Полная HMAC-валидация конфигов запланирована.
+**Status: implemented with compatibility window.** history-logger подписывает NodeConfig строкой `node_id|version|ts`. Прошивка проверяет HMAC, если поле `sig` присутствует, и отвергает неверную подпись. Конфиг без `sig` пока принимается. Возраст `ts` для retained-конфига окном 60 секунд не ограничивается. См. ADR-0007.
 
 ---
 

@@ -18,7 +18,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 ## Решение
 
-AE3 janitor находит недавно отменённые flow-path задачи без маркера и публикует publish-only OFF через history-logger. Mid-dose по-прежнему не использует flow-probe: для неё остаётся прежний recovery-алерт. Workflow откатывается только если на зоне нет другой активной задачи.
+AE3 janitor находит недавно отменённые flow-path задачи без маркера и публикует publish-only OFF через history-logger. Mid-dose не использует flow-probe: для `corr_dose_*` / `corr_wait_*` janitor публикует `run_pump` с `duration_ms=0` на каналы ph/ec. Workflow откатывается только если на зоне нет другой активной задачи.
 
 ## Альтернативы
 

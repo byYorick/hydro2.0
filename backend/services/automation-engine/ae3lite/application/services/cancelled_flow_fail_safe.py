@@ -54,7 +54,23 @@ async def reconcile_cancelled_flow_tasks(
             continue
         if str(getattr(task, "status", "") or "").strip().lower() != "cancelled":
             continue
+        dose_step = _dose_step(task)
+        if dose_step:
+            stopped = await _publish_dose_stop(task=task, now=now, command_gateway=command_gateway)
+            if not stopped:
+                continue
         if not should_fail_safe_shutdown_on_task_fail(task):
+            if dose_step:
+                await _release_lease_if_owned(task=task, lease_repository=lease_repository)
+                await _rollback_workflow(
+                    task=task,
+                    task_repository=task_repository,
+                    workflow_repository=workflow_repository,
+                    now=now,
+                )
+                await _mark_handled(task=task, outcome="dose_stopped")
+                handled += 1
+                continue
             await _mark_handled(task=task, outcome="skipped_not_flow")
             handled += 1
             continue
@@ -71,6 +87,20 @@ async def reconcile_cancelled_flow_tasks(
         await _mark_handled(task=task, outcome="published")
         handled += 1
     return handled
+
+
+def _dose_step(task: Any) -> str:
+    from ae3lite.application.handlers.flow_path_guard import CORRECTION_DOSE_STEPS
+
+    correction = getattr(task, "correction", None)
+    step = str(getattr(correction, "corr_step", "") or "").strip().lower()
+    return step if step in CORRECTION_DOSE_STEPS else ""
+
+
+async def _publish_dose_stop(*, task: Any, now: datetime, command_gateway: Any) -> bool:
+    from ae3lite.application.services.dose_pump_stop import attempt_dose_pump_stop
+
+    return await attempt_dose_pump_stop(task=task, now=now, command_gateway=command_gateway)
 
 
 async def _publish_fail_safe(*, task: Any, now: datetime, command_gateway: Any) -> bool:

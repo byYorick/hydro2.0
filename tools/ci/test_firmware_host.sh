@@ -55,3 +55,9 @@ cc -std=c11 -Wall -Wextra -Werror \
   firmware/nodes/common/components/node_framework/node_safe_mode_policy.c \
   -o "$out/test_node_safe_mode_policy"
 "$out/test_node_safe_mode_policy"
+gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined \
+  -I firmware/nodes/common/components/node_framework/include \
+  firmware/tests/host/test_config_signature.c \
+  firmware/nodes/common/components/node_framework/config_signature.c \
+  -o "$out/config-signature"
+"$out/config-signature"

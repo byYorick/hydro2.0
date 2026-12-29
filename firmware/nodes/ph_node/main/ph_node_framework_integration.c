@@ -439,12 +439,23 @@ static esp_err_t handle_run_pump(
     }
 
     int duration_ms = duration_item->valueint;
-    if (duration_ms <= 0 || duration_ms > (int)CORRECTION_NODE_RUN_PUMP_DURATION_MAX_MS) {
+    if (duration_ms == 0) {
+        esp_err_t stop_err = pump_driver_stop(channel);
+        *response = node_command_handler_create_response(
+            cmd_id,
+            stop_err == ESP_OK ? "DONE" : "ERROR",
+            stop_err == ESP_OK ? NULL : "pump_stop_failed",
+            stop_err == ESP_OK ? "Pump stopped" : "Pump stop failed",
+            NULL
+        );
+        return stop_err;
+    }
+    if (duration_ms < 0 || duration_ms > (int)CORRECTION_NODE_RUN_PUMP_DURATION_MAX_MS) {
         *response = node_command_handler_create_response(
             cmd_id,
             "ERROR",
             "invalid_params",
-            "duration_ms must be between 1 and 60000",
+            "duration_ms must be between 0 and 60000",
             NULL
         );
         return ESP_ERR_INVALID_ARG;

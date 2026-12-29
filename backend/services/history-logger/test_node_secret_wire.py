@@ -45,6 +45,8 @@ def test_prepare_strips_plaintext_and_sets_enc(monkeypatch):
     encoded = json.dumps(config)
     assert "super-secret-value" not in encoded
     assert "db-secret-value-not-plaintext" not in encoded
+    assert isinstance(config.get("sig"), str) and len(config["sig"]) == 64
+    assert isinstance(config.get("ts"), int)
 
 
 def test_prepare_omits_enc_without_passphrase(monkeypatch):

@@ -4,6 +4,7 @@
  */
 
 #include "node_config_handler.h"
+#include "config_signature.h"
 #include "node_command_handler.h"
 #include "node_framework.h"
 #include "node_link_loss_failsafe.h"
@@ -318,6 +319,40 @@ static void node_config_handler_process_internal(
         cJSON_Delete(config);
         node_config_handler_publish_response("ERROR", error_msg, NULL, 0);
         return;
+    }
+
+    {
+        cJSON *sig_item = cJSON_GetObjectItem(config, "sig");
+        cJSON *ts_item = cJSON_GetObjectItem(config, "ts");
+        cJSON *node_id_item = cJSON_GetObjectItem(config, "node_id");
+        cJSON *version_item = cJSON_GetObjectItem(config, "version");
+        const char *sig = (cJSON_IsString(sig_item) && sig_item->valuestring) ? sig_item->valuestring : NULL;
+        if (sig != NULL && sig[0] != '\0') {
+            char stored[4096];
+            char secret[128];
+            secret[0] = '\0';
+            if (config_storage_get_json(stored, sizeof(stored)) == ESP_OK) {
+                cJSON *stored_json = cJSON_Parse(stored);
+                if (stored_json) {
+                    cJSON *secret_item = cJSON_GetObjectItem(stored_json, "node_secret");
+                    if (cJSON_IsString(secret_item) && secret_item->valuestring) {
+                        strncpy(secret, secret_item->valuestring, sizeof(secret) - 1);
+                        secret[sizeof(secret) - 1] = '\0';
+                    }
+                    cJSON_Delete(stored_json);
+                }
+            }
+            bool has_ts = cJSON_IsNumber(ts_item);
+            int64_t ts = has_ts ? (int64_t)ts_item->valuedouble : 0;
+            const char *node_id = cJSON_IsString(node_id_item) ? node_id_item->valuestring : "";
+            int version = cJSON_IsNumber(version_item) ? version_item->valueint : 0;
+            if (!config_signature_accept(node_id, version, has_ts, ts, sig, secret)) {
+                ESP_LOGE(TAG, "Config signature rejected");
+                cJSON_Delete(config);
+                node_config_handler_publish_response("ERROR", "Config signature invalid", NULL, 0);
+                return;
+            }
+        }
     }
 
     // КРИТИЧНО: Проверяем, находится ли узел в временном режиме (после setup)

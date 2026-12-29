@@ -2,6 +2,7 @@ idf_component_register(
     SRCS 
         "node_framework.c"
         "node_config_handler.c"
+        "config_signature.c"
         "node_config_utils.c"
         "node_command_handler.c"
         "node_safe_mode_policy.c"

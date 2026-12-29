@@ -106,9 +106,17 @@ async def test_cancelled_irrigation_publishes_fail_safe(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
-async def test_cancelled_mid_dose_does_not_publish_flow_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_cancelled_mid_dose_stops_dose_pumps_without_flow_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def _boom(**_kwargs: Any) -> None:
         raise AssertionError("mid-dose must not publish flow fail-safe")
+
+    stopped: list[int] = []
+
+    async def _fake_dose_stop(**kwargs: Any) -> bool:
+        stopped.append(int(kwargs["task"].id))
+        return True
 
     async def _fake_event(*_args: Any, **_kwargs: Any) -> bool:
         return True
@@ -116,6 +124,10 @@ async def test_cancelled_mid_dose_does_not_publish_flow_stop(monkeypatch: pytest
     monkeypatch.setattr(
         "ae3lite.application.services.correction_interrupt_safety.attempt_task_fail_safe_shutdown",
         _boom,
+    )
+    monkeypatch.setattr(
+        "ae3lite.application.services.dose_pump_stop.attempt_dose_pump_stop",
+        _fake_dose_stop,
     )
     monkeypatch.setattr("common.db.create_zone_event", _fake_event)
 
@@ -131,6 +143,7 @@ async def test_cancelled_mid_dose_does_not_publish_flow_stop(monkeypatch: pytest
         now=datetime.now(timezone.utc),
     )
     assert handled == 1
+    assert stopped == [41]
 
 
 @pytest.mark.asyncio
