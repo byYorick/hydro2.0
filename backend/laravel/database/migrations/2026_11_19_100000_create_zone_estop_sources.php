@@ -22,7 +22,7 @@ return new class extends Migration
                 PRIMARY KEY (zone_id, source_key)
             );
 
-            CREATE FUNCTION hydro_estop_source(data jsonb) RETURNS text
+            CREATE OR REPLACE FUNCTION hydro_estop_source(data jsonb) RETURNS text
             LANGUAGE sql IMMUTABLE AS $$
                 SELECT CASE WHEN data->>'source' = 'operator' THEN 'operator'
                     ELSE 'node:' || coalesce(trim(data->>'node_uid'), '') END
@@ -44,7 +44,7 @@ return new class extends Migration
             FROM sources ORDER BY zone_id, key, created_at DESC, id DESC;
 
             -- HL may insert events but does not need write access to the state table.
-            CREATE FUNCTION hydro_capture_estop() RETURNS trigger
+            CREATE OR REPLACE FUNCTION hydro_capture_estop() RETURNS trigger
             LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
             DECLARE
                 data jsonb := coalesce(NEW.payload_json, NEW.details, '{}');
