@@ -300,7 +300,7 @@ def test_build_dose_plan_keeps_tank_recirc_ec_gain_floor_at_authoritative_calibr
         ec_actuator={
             "node_uid": "ec-node",
             "channel": "ec_pump",
-            "calibration": {"ml_per_sec": 1.0},
+            "calibration": {"ml_per_sec": 1.0, "max_duration_ms": 300_000},
         },
         ec_actuators={},
         ph_up_actuator=None,
@@ -2603,7 +2603,7 @@ def test_build_dose_plan_clamp_recalculates_effective_ml() -> None:
             "pump_a": {
                 "node_uid": "ec-node",
                 "channel": "pump_a",
-                "calibration": {"ml_per_sec": 0.1},
+                "calibration": {"ml_per_sec": 0.1, "max_duration_ms": 300_000},
             },
         },
         ph_up_actuator=None,

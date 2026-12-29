@@ -424,7 +424,7 @@ Observability (UI/Grafana, 2026-07-09):
 - `ml_per_sec` в БД **должен совпадать** с `ml_per_second` в NodeConfig actuator channel; иначе фактический объём на ноде расходится с планом AE3.
 - Laravel `PublishNodeConfigJob` / apply channel config зеркалит `ml_per_second` → `pump_calibrations` (source `node_config_publish` / `node_channel_config_apply`).
 - AE3 runtime: при наличии обоих источников сравнивает значения по `system.pump_calibration_policy.ml_per_sec_mismatch_pct` (default 10%); warn → `PUMP_CALIBRATION_MIRROR_MISMATCH` + metric, fail-closed → `pump_calibration_dual_source_mismatch` (policy flag).
-- Per-pump cap: если в calibration actuator задан `max_duration_ms` (зеркало NodeConfig), AE3 берёт `min(zone.max_dose_ms, calibration.max_duration_ms)`.
+- Per-pump cap: если в calibration actuator задан `max_duration_ms` (зеркало NodeConfig), AE3 берёт `min(zone.max_dose_ms, calibration.max_duration_ms)`. Если зеркала нет, AE3 не планирует импульс длиннее firmware default 60 000 ms, даже когда зонный `max_dose_ms` выше.
 - Firmware при превышении cap публикует в ACK `details.duration_limited=true` и фактический `details.duration_ms`.
 - После terminal `DONE` correction handler читает `response_details` из batch result (`commands.duration_ms` + ACK-поля) и при `duration_limited` или `actual_duration_ms < planned` пересчитывает `effective_ml = ml_per_sec * actual_duration_ms / 1000` (DB calibration). Без details поведение прежнее: planned `effective_ml`.
 - В `EC_DOSING` / `PH_CORRECTED` и `pid_state.last_output_ms` пишутся фактические значения после node feedback.

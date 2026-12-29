@@ -65,3 +65,31 @@ def test_planner_repeat_is_stable_and_respects_node_cap() -> None:
     assert first.ec_duration_ms == second.ec_duration_ms
     assert first.ec_duration_ms <= 60_000
     assert first.ec_amount_ml <= 50.0
+
+
+def test_missing_node_cap_cannot_plan_past_firmware_default() -> None:
+    planner = CorrectionPlanner()
+    config = _config()
+    plan = planner.build_dose_plan(
+        current_ph=6.0,
+        current_ec=0.5,
+        target_ph=6.0,
+        target_ec=2.0,
+        ph_tolerance_pct=5.0,
+        ec_tolerance_pct=5.0,
+        correction_config=config,
+        workflow_phase="tank_filling",
+        process_calibrations={"solution_fill": {"ec_gain_per_ml": 0.01}},
+        pid_state={},
+        now=datetime(2026, 3, 10, 12, 0, 0),
+        ec_actuators={
+            "pump_a": {
+                "node_uid": "ec-node",
+                "channel": "pump_a",
+                "calibration": {"ml_per_sec": 0.1},
+            },
+        },
+        ph_up_actuator=None,
+        ph_down_actuator=None,
+    )
+    assert plan.ec_duration_ms <= 60_000

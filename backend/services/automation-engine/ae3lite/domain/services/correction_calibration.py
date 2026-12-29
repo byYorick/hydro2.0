@@ -280,7 +280,9 @@ def _resolve_max_dose_ms(
         per_pump_cap = _positive_int(calibration.get("node_max_dose_ms"), 0)
     if per_pump_cap > 0:
         return min(zone_cap, per_pump_cap)
-    return zone_cap
+    # Нет зеркала NodeConfig: не планировать импульс длиннее firmware default ph/ec.
+    # Зонный max_dose_ms до 300 с допустим только вместе с поднятым safe_limits узла.
+    return min(zone_cap, _DEFAULT_MAX_DOSE_MS)
 
 
 def resolve_dose_feedback_from_response(
