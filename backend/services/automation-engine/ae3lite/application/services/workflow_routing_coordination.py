@@ -35,6 +35,25 @@ class WorkflowRoutingCoordination:
     def __init__(self, ports: WorkflowRoutingCoordinationPorts) -> None:
         self._ports = ports
 
+    async def _complete_ready_terminal(self, *, task: Any, plan: Any, now: datetime) -> Any:
+        """Единое завершение ready-стадий. Replay полива остаётся только для irrigation_start."""
+        current_stage = str(getattr(task, "current_stage", "") or "")
+        if current_stage == "complete_ready" and str(getattr(task, "task_type", "") or "") == "irrigation_start":
+            if int(getattr(task, "irrigation_replay_count", 0) or 0) > 0:
+                runtime = getattr(plan, "runtime", None)
+                recovery = getattr(runtime, "irrigation_recovery", None) if runtime is not None else None
+                auto_replay = (
+                    bool(getattr(recovery, "auto_replay_after_setup", False)) if recovery is not None else False
+                )
+                if auto_replay:
+                    return await self._ports.apply_transition(
+                        task=task,
+                        plan=plan,
+                        outcome=StageOutcome(kind="transition", next_stage="irrigation_start"),
+                        now=now,
+                    )
+        return await self._ports.complete_task(task=task, now=now)
+
     async def run(self, *, task: Any, plan: Any, now: datetime) -> Any:
         """Выполняет один stage workflow и возвращает обновлённую задачу.
 
@@ -68,24 +87,14 @@ class WorkflowRoutingCoordination:
             assert_stage_dispatch(stage_def, correction_active=False)
             handler_key = stage_def.handler
 
-            # Терминальные ready-stage обрабатываются централизованно
-            if current_stage == "complete_ready" and str(getattr(task, "task_type", "") or "") == "irrigation_start":
-                if int(getattr(task, "irrigation_replay_count", 0) or 0) > 0:
-                    runtime = getattr(plan, "runtime", None)
-                    recovery = getattr(runtime, "irrigation_recovery", None) if runtime is not None else None
-                    auto_replay = (
-                        bool(getattr(recovery, "auto_replay_after_setup", False)) if recovery is not None else False
-                    )
-                    if auto_replay:
-                        return await self._ports.apply_transition(
-                            task=task,
-                            plan=plan,
-                            outcome=StageOutcome(kind="transition", next_stage="irrigation_start"),
-                            now=now,
-                        )
-                return await self._ports.complete_task(task=task, now=now)
-            if handler_key == "ready":
-                return await self._ports.complete_task(task=task, now=now)
+            # Терминальные ready-stage обрабатываются централизованно.
+            # complete_ready / completed_run / completed_skip сохраняют имена и события,
+            # но завершаются одним helper.
+            if handler_key == "ready" or (
+                current_stage == "complete_ready"
+                and str(getattr(task, "task_type", "") or "") == "irrigation_start"
+            ):
+                return await self._complete_ready_terminal(task=task, plan=plan, now=now)
             if handler_key == "solution_topup_complete":
                 handler = self._ports.handlers().get("solution_topup_complete")
                 if handler is not None:

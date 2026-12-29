@@ -53,7 +53,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 - Цель: `complete_ready`, `completed_run`, `completed_skip` завершают задачу одним helper, имена стадий и события сохраняются.
 - Приёмка: существующие router/handler тесты зелёные, внешний статус задачи не меняется.
-- Статус: `todo`. Исполнитель: `я`.
+- Статус: `done`. Исполнитель: `я`. Проверка: полный AE suite `2055 passed`.
 
 ### A8. Убрать мёртвый `complete_on_ack`
 
