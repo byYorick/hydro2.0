@@ -117,18 +117,16 @@ _FLOW_PATH_FAIL_SAFE_PREFIXES = (
 
 
 def should_fail_safe_shutdown_on_task_fail(task: Any) -> bool:
-    """True for irrigation/fill/recirc/topup flow-path; False for mid-dose correction."""
+    """True for irrigation/fill/recirc/topup flow-path, including mid-dose.
+
+    Mid-dose не отменяет остановку гидравлики: во время коррекции fill/recirc
+    насос и клапаны могут оставаться включёнными. Насосы дозы гасятся отдельно.
+    """
     topology = str(getattr(task, "topology", "") or "").strip().lower()
     from ae3lite.application.services.workflow_topology import default_topology_registry
 
     pack = default_topology_registry().try_pack(topology)
     if pack is None or not pack.fail_safe_on_flow:
-        return False
-    corr_step = ""
-    correction = getattr(task, "correction", None)
-    if correction is not None:
-        corr_step = str(getattr(correction, "corr_step", "") or "").strip().lower()
-    if corr_step in CORRECTION_DOSE_STEPS:
         return False
     stage = str(getattr(task, "current_stage", "") or "").strip().lower()
     if is_flow_path_check_stage(stage):

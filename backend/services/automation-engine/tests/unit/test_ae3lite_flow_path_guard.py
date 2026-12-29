@@ -88,13 +88,13 @@ def test_solution_topup_check_is_flow_path_stage() -> None:
         current_stage="irrigation_check",
         correction=SimpleNamespace(corr_step="corr_dose_ph"),
     )
-    assert should_fail_safe_shutdown_on_task_fail(dose_task) is False
+    assert should_fail_safe_shutdown_on_task_fail(dose_task) is True
     wait_task = SimpleNamespace(
         topology="two_tank",
         current_stage="irrigation_check",
         correction=SimpleNamespace(corr_step="corr_wait_ec"),
     )
-    assert should_fail_safe_shutdown_on_task_fail(wait_task) is False
+    assert should_fail_safe_shutdown_on_task_fail(wait_task) is True
 
 
 class _HandlerStub:

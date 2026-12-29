@@ -106,11 +106,14 @@ async def test_cancelled_irrigation_publishes_fail_safe(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
-async def test_cancelled_mid_dose_stops_dose_pumps_without_flow_probe(
+async def test_cancelled_mid_dose_stops_dose_pumps_and_flow_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _boom(**_kwargs: Any) -> None:
-        raise AssertionError("mid-dose must not publish flow fail-safe")
+    flow_stops: list[str] = []
+
+    async def _fake_flow(**kwargs: Any) -> SimpleNamespace:
+        flow_stops.append(str(kwargs["planner_step_prefix"]))
+        return SimpleNamespace(attempted=True, success=True, reason="publish_accepted_unconfirmed")
 
     stopped: list[int] = []
 
@@ -123,7 +126,7 @@ async def test_cancelled_mid_dose_stops_dose_pumps_without_flow_probe(
 
     monkeypatch.setattr(
         "ae3lite.application.services.correction_interrupt_safety.attempt_task_fail_safe_shutdown",
-        _boom,
+        _fake_flow,
     )
     monkeypatch.setattr(
         "ae3lite.application.services.dose_pump_stop.attempt_dose_pump_stop",
@@ -144,6 +147,7 @@ async def test_cancelled_mid_dose_stops_dose_pumps_without_flow_probe(
     )
     assert handled == 1
     assert stopped == [41]
+    assert flow_stops == ["cancelled_task_fail_safe"]
 
 
 @pytest.mark.asyncio

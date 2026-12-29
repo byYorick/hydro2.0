@@ -33,7 +33,7 @@ async def load_dose_pump_actuators(*, zone_id: int) -> tuple[Mapping[str, Any], 
         JOIN node_channels nc ON nc.node_id = n.id
         WHERE n.zone_id = $1
           AND LOWER(COALESCE(n.type, '')) IN ('ph', 'ec')
-          AND UPPER(TRIM(COALESCE(nc.type, ''))) IN ('ACTUATOR', 'SERVICE')
+          AND UPPER(TRIM(COALESCE(nc.type, ''))) = 'ACTUATOR'
           AND COALESCE(nc.is_active, TRUE) = TRUE
         ORDER BY n.id ASC, nc.id ASC
         """,

@@ -63,12 +63,12 @@ def test_flow_path_fail_requires_fail_safe(stage: str) -> None:
     assert should_fail_safe_shutdown_on_task_fail(_task(stage=stage)) is True
 
 
-def test_mid_dose_correction_skips_flow_fail_safe() -> None:
+def test_mid_dose_correction_still_stops_flow_path() -> None:
     assert (
         should_fail_safe_shutdown_on_task_fail(
             _task(stage="solution_fill_check", corr_step="corr_dose_ec")
         )
-        is False
+        is True
     )
 
 

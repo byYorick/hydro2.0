@@ -468,6 +468,16 @@ class StaleTaskReconcileUseCase:
             attempt_task_fail_safe_shutdown,
         )
 
+        correction = getattr(task, "correction", None)
+        corr_step = str(getattr(correction, "corr_step", "") or "").strip().lower()
+        if corr_step in {"corr_dose_ec", "corr_dose_ph", "corr_wait_ec", "corr_wait_ph"}:
+            from ae3lite.application.services.dose_pump_stop import attempt_dose_pump_stop
+
+            await attempt_dose_pump_stop(
+                task=task,
+                now=now,
+                command_gateway=self._command_gateway,
+            )
         if not should_fail_safe_shutdown_on_task_fail(task):
             return
         try:

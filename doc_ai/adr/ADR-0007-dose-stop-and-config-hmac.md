@@ -8,7 +8,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 ## Решения
 
 1. Остановка дозирующего насоса — `run_pump` с `duration_ms=0`. Новая команда не вводится: ph/ec уже принимают `run_pump`, а отдельный `stop` потребовал бы синхронного обновления всех клиентов. Ноль разрешён в history-logger только для `run_pump`.
-2. Отмена задачи на `corr_dose_*` / `corr_wait_*` публикует stop всех активных actuator-каналов ph/ec зоны через history-logger. Flow fail-safe для этих шагов по-прежнему не строится по irr_state.
+2. Отмена, fail, stale и startup recovery на `corr_dose_*` / `corr_wait_*` публикуют stop actuator-каналов ph/ec и обычный flow-path OFF. Раньше mid-dose пропускал flow OFF, хотя наполнение или рециркуляция могли оставаться включёнными.
 3. NodeConfig подписывает history-logger строкой `node_id|version|ts`. HMAC считает mbedTLS, не отдельная реализация SHA-256. Секрет берётся из RAM-кэша команд, без буфера NodeConfig на стеке MQTT-задачи. Прошивка отвергает конфиг, если `sig` есть и HMAC не совпал. Конфиг без `sig` принимается: старые узлы игнорируют новые поля, новые узлы принимают неподписанный конфиг переходного publisher. Окно 60 с для retained-конфига не применяется. Общие векторы: `firmware/tests/host/config_signature_vectors.json`.
 4. Формула CorrectionPlanner не переписывается. Симуляция фиксирует повтор того же входа и потолок узла. Зонный `max_dose_ms` и узловой `max_duration_ms` остаются разными ограничителями, как в текущих тестах.
 5. Красный Trivy #324 относится к старому SHA. Текущий lock уже новее исправленных версий. Истёкшие исключения `.trivyignore.yaml` не продлеваются этим решением.
