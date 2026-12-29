@@ -214,7 +214,7 @@ class PythonBridgeService
         return (string) $command->cmd_id;
     }
 
-    public function sendNodeCommand(DeviceNode $node, array $payload): string
+    public function sendNodeCommand(DeviceNode $node, array $payload, ?string $reservedId = null): string
     {
         $payload = $this->normalizeRelayCommand($node, $payload);
         $rawCmd = $payload['type'] ?? ($payload['cmd'] ?? 'unknown');
@@ -226,7 +226,7 @@ class PythonBridgeService
             $payload['cmd'] = $normalizedCmd;
             $payload['type'] = $normalizedCmd;
         }
-        $cmdId = Str::uuid()->toString();
+        $cmdId = $reservedId ?? Str::uuid()->toString();
 
         // Получаем channel из payload или из params (для обратной совместимости)
         $channel = $payload['channel'] ?? ($payload['params']['channel'] ?? null);

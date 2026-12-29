@@ -1878,3 +1878,16 @@ level (info|warning|error)
 Агрегаты диспетчера для UI: `GET /api/system/scheduler/observability` (session/Sanctum, read-only, global).
 Поля и семантика наблюдений: [REST_API_REFERENCE](REST_API_REFERENCE.md#состояние-диспетчера-для-пользовательского-интерфейса).
 Мониторинговый scrape-token не передаётся в браузер.
+
+### GET и POST /api/zones/{id}/estop
+
+`active` включает ожидание снятия. В ответ добавлены `unconfirmed_nodes` (UID),
+`target_state` (unknown, empty, configured, changed) и `physical_active`.
+`action=release` с причиной и `stop_event_id` текущего подтверждённого стопа инициирует сверку и возвращает `release_requested`.
+После `release_status=confirmed` и местной проверки повторить release с причиной
+и `confirm_release_id`, равным текущему `event_id`. Повтор без версии не завершает
+сброс. При конфликте версии, активном входе, незавершённых командах, изменении
+адресатов или занятой автоматике возвращается HTTP 409. Порядок переходов описан
+в [контракте E-STOP](AE3_IRR_FAILSAFE_AND_ESTOP_CONTRACT.md).
+
+Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.

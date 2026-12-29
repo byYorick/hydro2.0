@@ -17,13 +17,23 @@ export function isEstopSafeManualStep(step: string): boolean {
 
 export function estopDeliveryMessage(status: ZoneEstopStatus | null | undefined): string {
   if (!status) return ''
-  if (status.active) {
-    if (status.stop_status === 'confirmed') return 'Отключение выходов подтверждено всеми узлами.'
-    if (status.stop_status === 'failed') return 'Отключение выходов не подтверждено: ошибка команды. Повторите остановку.'
-    return 'Ожидается подтверждение отключения выходов от узлов.'
+  if (status.physical_active) return 'Активен местный аварийный вход. Проверьте оборудование на месте.'
+  if (status.release_status === 'failed') return 'Снятие не подтверждено. Пуск запрещён. Проверьте узлы и повторите остановку.'
+  if (status.release_status === 'pending') return 'Ожидается подтверждение снятия от узлов. Пуск запрещён.'
+  if (status.active && status.release_status === 'confirmed') {
+    return 'Узлы ответили. Пуск запрещён до проверки выходов на месте и подтверждения снятия.'
   }
-  if (status.release_status === 'pending') return 'Ожидается подтверждение снятия блокировки от узлов.'
-  if (status.release_status === 'failed') return 'Узлы не подтвердили снятие блокировки. Повторите снятие.'
+  if (status.active) {
+    if (status.source !== 'operator' && status.stop_status === 'not_requested') {
+      return 'Местный вход отпущен. Для сверки отправьте остановку всем узлам.'
+    }
+    if (status.target_state === 'changed') return 'Состав узлов изменился. Сверьте конфигурацию и повторите остановку.'
+    if (status.target_state === 'empty') return 'В конфигурации зоны нет приводов. Остановка не подтверждена.'
+    if (status.target_state === 'unknown') return 'Состав узлов не проверен. Остановка не подтверждена.'
+    if (status.stop_status === 'confirmed') return 'Выполнение команды подтверждено всеми узлами. Проверьте состояние выходов на месте.'
+    if (status.stop_status === 'failed') return 'Выполнение команды не подтверждено. Проверьте узлы и повторите остановку.'
+    return 'Ожидается подтверждение команды остановки от узлов.'
+  }
   return ''
 }
 
@@ -64,6 +74,11 @@ export function readEstopStatus(payload: unknown): ZoneEstopStatus | null {
   if (!estop || typeof estop.active !== 'boolean') return null
   return {
     active: estop.active,
+    physical_active: estop.physical_active === true,
+    target_state: estop.target_state === 'configured' || estop.target_state === 'changed'
+      || estop.target_state === 'empty' || estop.target_state === 'unknown' ? estop.target_state : undefined,
+    unconfirmed_nodes: Array.isArray(estop.unconfirmed_nodes)
+      ? estop.unconfirmed_nodes.filter((uid): uid is string => typeof uid === 'string') : [],
     stop_status: readDeliveryStatus(estop.stop_status),
     release_status: readDeliveryStatus(estop.release_status),
     source: typeof estop.source === 'string' ? estop.source : null,

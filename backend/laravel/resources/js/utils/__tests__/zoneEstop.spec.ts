@@ -13,4 +13,14 @@ describe('E-STOP delivery', () => {
     const status = readEstopStatus({ estop: { active: true, stop_status: 'confirmed' } })!
     expect(estopDeliveryMessage(status)).toContain('подтверждено всеми узлами')
   })
+
+  it('сохраняет список узлов и не выдаёт снятие за разрешение пуска', () => {
+    const status = readEstopStatus({ estop: {
+      active: true, release_status: 'pending', unconfirmed_nodes: ['nd-2', null, 'nd-3'],
+    } })!
+    expect(status.unconfirmed_nodes).toEqual(['nd-2', 'nd-3'])
+    expect(estopDeliveryMessage(status)).toContain('Пуск запрещён')
+    expect(estopDeliveryMessage({ ...status, release_status: 'confirmed' })).toContain('Пуск запрещён')
+    expect(estopDeliveryMessage({ ...status, release_status: 'failed' })).toContain('Пуск запрещён')
+  })
 })

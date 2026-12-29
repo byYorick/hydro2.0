@@ -70,7 +70,7 @@ describe('useZoneEstop', () => {
     expect(estop.active.value).toBe(true)
 
     const released = await estop.release('дым устранён')
-    expect(applyEstop).toHaveBeenLastCalledWith(3, { action: 'release', reason: 'дым устранён' })
+    expect(applyEstop).toHaveBeenLastCalledWith(3, { action: 'release', reason: 'дым устранён', stop_event_id: 9 })
     expect(released.result).toBe('released')
     expect(estop.active.value).toBe(false)
   })
@@ -108,4 +108,21 @@ describe('useZoneEstop', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+
+  it('передаёт версию снятия и игнорирует запоздалый ответ после нового стопа', async () => {
+    getEstop.mockResolvedValue({ estop: { active: true, release_status: 'confirmed', event_id: 17 } })
+    const estop = useZoneEstop(ref(3))
+    await flushPromises()
+    let finish!: (value: unknown) => void
+    applyEstop.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ result: 'already_active', estop: { active: true, event_id: 18 } })
+    const release = estop.release('Проверено')
+    expect(applyEstop).toHaveBeenLastCalledWith(3, { action: 'release', reason: 'Проверено', confirm_release_id: 17 })
+    expect(estop.engaging.value).toBe(false)
+    await estop.engage()
+    finish({ result: 'released', estop: { active: false } })
+    await expect(release).rejects.toThrow('Операция изменилась')
+    expect(estop.status.value?.event_id).toBe(18)
+    expect(estop.active.value).toBe(true)
+  })
 })

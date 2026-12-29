@@ -32,7 +32,10 @@
         :pause-loading="loading.cyclePause"
         :next-phase-loading="loading.nextPhase"
         :estop-active="estopActive"
+        :estop-event-id="estopStatus?.event_id"
+        :estop-physical-active="estopStatus?.physical_active"
         :estop-busy="estopBusy"
+        :estop-engaging="estopEngaging"
         :estop-stop-status="estopStatus?.stop_status"
         :estop-release-status="estopStatus?.release_status"
         :solution-label="solutionLabel"
@@ -368,6 +371,7 @@ const {
     active: estopActive,
     solutionPercent,
     busy: estopBusy,
+    engaging: estopEngaging,
     engage: engageEstop,
     release: releaseEstop,
 } = useZoneEstop(estopZoneId);
@@ -394,7 +398,7 @@ async function onEstopEngage(): Promise<void> {
 async function onEstopRelease(reason: string): Promise<void> {
     try {
         const result = await releaseEstop(reason);
-        const variant = result.estop.release_status === 'failed' ? 'error' : result.estop.release_status === 'pending' ? 'warning' : 'success';
+        const variant = result.estop.release_status === 'failed' ? 'error' : result.estop.active ? 'warning' : 'success';
         showToast(estopResultMessage(result.result, result.estop), variant, TOAST_TIMEOUT.LONG);
     } catch (err) {
         showToast(extractHumanErrorMessage(err, 'Не удалось снять аварийную остановку'), 'error', TOAST_TIMEOUT.LONG);

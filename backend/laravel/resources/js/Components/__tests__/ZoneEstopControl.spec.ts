@@ -59,9 +59,9 @@ describe('ZoneEstopControl', () => {
   })
 
   it('снимает остановку только с причиной не короче 3 символов', async () => {
-    const wrapper = mountControl({ active: true })
+    const wrapper = mountControl({ active: true, eventId: 7, stopStatus: 'confirmed' })
 
-    expect(wrapper.find('[data-testid="zone-estop-engage"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="zone-estop-engage"]').text()).toBe('Повторить остановку')
     await wrapper.get('[data-testid="zone-estop-release"]').trigger('click')
     await nextTick()
 
@@ -101,10 +101,22 @@ describe('ZoneEstopControl', () => {
     wrapper.unmount()
   })
 
-  it('позволяет повторить ошибку снятия при уже снятой серверной защёлке', () => {
-    const wrapper = mountControl({ active: false, releaseStatus: 'failed' })
-    expect(wrapper.find('[data-testid="zone-estop-release"]').exists()).toBe(true)
+  it.each(['pending', 'failed'])('сохраняет остановку и исключает сброс при %s', (releaseStatus) => {
+    const wrapper = mountControl({ active: true, releaseStatus, eventId: 17 })
+    expect(wrapper.find('[data-testid="zone-estop-release"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="zone-estop-engage"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
+  it('закрывает подтверждение при смене операции', async () => {
+    const wrapper = mountControl({ active: true, releaseStatus: 'confirmed', eventId: 17 })
+    const button = wrapper.get('[data-testid="zone-estop-release"]')
+    expect(button.text()).toBe('Подтвердить снятие')
+    await button.trigger('click')
+    expect(document.body.querySelector('[data-testid="zone-estop-release-reason"]')).toBeTruthy()
+    await wrapper.setProps({ eventId: 18 })
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="zone-estop-release-reason"]')).toBeNull()
+    wrapper.unmount()
+  })
 })

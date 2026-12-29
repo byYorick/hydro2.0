@@ -129,11 +129,16 @@ async def reject_if_zone_lease_held(
     source: str | None,
     node_uid: str | None = None,
     node_id: int | None = None,
+    cmd_id: str | None = None,
+    channel: str | None = None,
     fetch_fn: FetchFn | None = None,
 ) -> None:
     name = str(cmd or "").strip().lower()
     query_fetch = fetch_fn or default_fetch
-    await reject_if_operator_estop_active(zone_id=zone_id, cmd=name, params=params, fetch_fn=query_fetch)
+    await reject_if_operator_estop_active(
+        zone_id=zone_id, cmd=name, params=params, fetch_fn=query_fetch,
+        cmd_id=cmd_id, channel=channel, node_uid=node_uid,
+    )
     if (
         _is_ae_source(source)
         or name in _READ_ONLY_CMDS
@@ -174,13 +179,20 @@ async def reject_if_zone_lease_held(
     )
 
 
-async def reject_if_operator_estop_active(*, zone_id: int, cmd: str, params: Mapping[str, Any] | None,
-                                        fetch_fn: FetchFn | None = None) -> None:
+async def reject_if_operator_estop_active(
+    *, zone_id: int, cmd: str, params: Mapping[str, Any] | None,
+    fetch_fn: FetchFn | None = None, cmd_id: str | None = None,
+    channel: str | None = None, node_uid: str | None = None,
+) -> None:
     """Independent from AE lease/principal; called again immediately before publish."""
     if cmd in _READ_ONLY_CMDS or is_fail_safe_off_command(cmd, params):
         return
     try:
-        stopped = await operator_estop_active(zone_id, fetch_fn=fetch_fn or default_fetch)
+        release = cmd == "exit_safe_mode" and channel == "system" and not params
+        stopped = await operator_estop_active(
+            zone_id, fetch_fn=fetch_fn or default_fetch,
+            release_cmd_id=cmd_id if release else None, node_uid=node_uid,
+        )
     except Exception as exc:
         raise HTTPException(status_code=503, detail={"error": "estop_state_unavailable"}) from exc
     if stopped:

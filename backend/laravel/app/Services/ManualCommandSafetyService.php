@@ -117,9 +117,8 @@ class ManualCommandSafetyService
         ?string $channel,
         ?DeviceNode $node,
     ): ManualCommandDecision {
-        if ($zone instanceof Zone && $this->estop->status($zone)['active']) {
-            $status = $this->estop->status($zone);
-
+        $status = $zone instanceof Zone ? $this->estop->status($zone) : null;
+        if ($status && $status['active']) {
             return $this->reject($zone, $user, 'estop_active', 'Аварийный стоп активен на зоне. Включающие команды отклонены до снятия E-STOP.', 409, [
                 'command' => $command,
                 'channel' => $channel,

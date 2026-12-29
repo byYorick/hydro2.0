@@ -861,8 +861,8 @@ async def test_lease_gate_allows_ae_source_when_lease_held():
     from fastapi import HTTPException
     from commands.lease_gate import reject_if_zone_lease_held
 
-    async def _fetch(*_args, **_kwargs):
-        return [{"ok": 1}]
+    async def _fetch(query, *_args, **_kwargs):
+        return [] if "zone_estop_sources" in query else [{"ok": 1}]
 
     await reject_if_zone_lease_held(
         zone_id=1,
@@ -905,7 +905,7 @@ async def test_lease_gate_allows_set_fault_mode_when_lease_held():
     from commands.lease_gate import reject_if_zone_lease_held
 
     async def _fetch(query, *_args, **_kwargs):
-        if "FROM zone_events" in query:
+        if "FROM zone_estop_sources" in query:
             return []
         raise AssertionError("lease lookup must be skipped for set_fault_mode")
 
@@ -926,7 +926,7 @@ async def test_lease_gate_allows_set_fault_mode_for_type_test_node_when_lease_he
 
     async def _fetch(query, *_args, **_kwargs):
         normalized = " ".join(str(query).split()).lower()
-        if "from zone_events" in normalized:
+        if "from zone_estop_sources" in normalized:
             return []
         if "from nodes" in normalized:
             return [{"uid": "nd-sim-ph-1", "type": "test_node"}]
@@ -977,7 +977,7 @@ async def test_lease_gate_rejects_set_fault_mode_without_node_identity_when_leas
 
     async def _fetch(query, *_args, **_kwargs):
         normalized = " ".join(str(query).split()).lower()
-        if "from zone_events" in normalized:
+        if "from zone_estop_sources" in normalized:
             return []
         if "from ae_zone_leases" in normalized:
             return [{"ok": 1}]

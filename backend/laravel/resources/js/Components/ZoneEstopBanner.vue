@@ -19,6 +19,12 @@
       >
         {{ deliveryMessage }}
       </p>
+      <p v-if="status?.node_uid" class="text-sm break-all">
+        Местный вход — {{ status.node_uid }}
+      </p>
+      <p v-if="status?.unconfirmed_nodes?.length" class="text-sm break-all" data-testid="estop-unconfirmed">
+        Без подтверждения — {{ status.unconfirmed_nodes.join(', ') }}
+      </p>
       <p
         v-if="sinceLabel"
         class="text-xs text-[color:var(--text-secondary)]"

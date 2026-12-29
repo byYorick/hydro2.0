@@ -11,7 +11,7 @@
       type="button"
       class="w-full font-semibold ring-2 ring-[color:var(--status-critical)] sm:w-auto"
       data-testid="zone-estop-engage"
-      :disabled="busy"
+      :disabled="engaging"
       @click="confirmOpen = true"
     >
       {{ active ? 'Повторить остановку' : 'Аварийная остановка' }}
@@ -26,7 +26,7 @@
       :disabled="busy"
       @click="openRelease"
     >
-      Снять аварийную остановку
+      {{ releaseLabel }}
     </Button>
     <p
       v-if="solutionLabel"
@@ -51,7 +51,7 @@
           size="sm"
           type="button"
           data-testid="zone-estop-confirm"
-          :disabled="busy"
+          :disabled="engaging"
           @click="confirmEngage"
         >
           Остановить
@@ -61,13 +61,15 @@
 
     <Modal
       :open="releaseOpen"
-      title="Снять аварийную остановку"
+      :title="releaseLabel"
       data-testid="zone-estop-release-modal"
       @close="releaseOpen = false"
     >
       <div class="space-y-2">
         <p class="text-sm text-[color:var(--text-primary)]">
-          Укажите, почему остановку можно снять. Насосы и реле сами не включатся.
+          {{ confirming
+            ? 'Подтвердите, что выходы проверены на месте и причину остановки устранили. Этот шаг снимет запрет.'
+            : 'Узлам будет отправлен запрос выхода из безопасного режима. Сервер сохранит запрет до отдельного подтверждения.' }}
         </p>
         <label class="block text-sm text-[color:var(--text-primary)]">
           Причина
@@ -96,7 +98,7 @@
           :disabled="busy || !reasonValid"
           @click="confirmRelease"
         >
-          Снять остановку
+          {{ releaseLabel }}
         </Button>
       </template>
     </Modal>
@@ -104,16 +106,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Button from '@/Components/Button.vue'
 import Modal from '@/Components/Modal.vue'
 import type { EstopDeliveryStatus } from '@/types/ZoneEstop'
 
 interface Props {
   active: boolean
+  eventId?: number | null
+  physicalActive?: boolean
   stopStatus?: EstopDeliveryStatus
   releaseStatus?: EstopDeliveryStatus
   busy?: boolean
+  engaging?: boolean
   canEngage: boolean
   canRelease: boolean
   solutionLabel?: string | null
@@ -134,8 +139,12 @@ const releaseOpen = ref(false)
 const reason = ref('')
 const reasonTouched = ref(false)
 
-const showEngage = computed(() => props.canEngage && (!props.active || props.stopStatus === 'failed'))
-const showRelease = computed(() => props.canRelease && (props.active || props.releaseStatus === 'failed'))
+const showEngage = computed(() => props.canEngage)
+const confirming = computed(() => props.releaseStatus === 'confirmed')
+const showRelease = computed(() => props.canRelease && props.active && !props.physicalActive
+  && !!props.eventId && (props.stopStatus === 'confirmed' || confirming.value))
+const releaseLabel = computed(() => confirming.value ? 'Подтвердить снятие' : 'Запросить снятие')
+watch(() => [props.eventId, props.releaseStatus, showRelease.value], () => { releaseOpen.value = false })
 const reasonValid = computed(() => reason.value.trim().length >= 3)
 
 function confirmEngage(): void {
@@ -151,7 +160,7 @@ function openRelease(): void {
 
 function confirmRelease(): void {
   reasonTouched.value = true
-  if (!reasonValid.value) return
+  if (!reasonValid.value || !showRelease.value || !releaseOpen.value) return
   const nextReason = reason.value.trim()
   releaseOpen.value = false
   emit('release', nextReason)

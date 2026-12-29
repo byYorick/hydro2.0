@@ -1222,7 +1222,7 @@ async def test_expired_climate_lease_cannot_be_resurrected_by_previous_owner():
 
 
 @pytest.mark.asyncio
-async def test_operator_latch_read_model_ignores_peer_release_until_operator_release():
+async def test_operator_latch_ignores_peer_and_unverified_legacy_release():
     from common.db import create_zone_event
     from common.zone_estop import operator_estop_active
     seeded = await _seed_hot_two_vent_tick()
@@ -1234,6 +1234,41 @@ async def test_operator_latch_read_model_ignores_peer_release_until_operator_rel
         await create_zone_event(zone_id, 'EMERGENCY_STOP_RELEASED', {'source': 'node_event', 'node_uid': 'nd-peer'})
         assert await operator_estop_active(zone_id) is True
         await create_zone_event(zone_id, 'EMERGENCY_STOP_RELEASED', {'source': 'operator'})
-        assert await operator_estop_active(zone_id) is False
+        assert await operator_estop_active(zone_id) is True
+    finally:
+        await _cleanup_greenhouse(greenhouse_id=seeded['greenhouse_id'], zone_id=zone_id, sensor_ids=seeded['sensor_ids'])
+
+
+@pytest.mark.asyncio
+async def test_zone_estop_reservation_and_history_cleanup():
+    from common.db import create_zone_event
+    from common.zone_estop import operator_estop_active
+
+    seeded = await _seed_hot_two_vent_tick()
+    zone_id = seeded['zone_id']
+    try:
+        uid = 'nd-test-contact'
+        command_id = str(uuid.uuid4())
+        release = dict(node_uid=uid, release_cmd_id=command_id)
+        await create_zone_event(zone_id, 'EMERGENCY_STOP_ACTIVATED', {'source': 'node_event', 'node_uid': uid})
+        assert await operator_estop_active(zone_id)
+        await create_zone_event(zone_id, 'EMERGENCY_STOP_RELEASED', {'source': 'node_event', 'node_uid': uid})
+        assert await operator_estop_active(zone_id)
+        await create_zone_event(zone_id, 'EMERGENCY_STOP_ACTIVATED', {'source': 'operator'})
+        await create_zone_event(zone_id, 'EMERGENCY_STOP_RELEASE_REQUESTED', {
+            'source': 'operator',
+            'dispatch': {'action': 'release', 'commands': [{'node_uid': uid, 'cmd_id': command_id}]},
+        })
+        await execute("DELETE FROM zone_events WHERE zone_id=$1", zone_id)
+        assert await operator_estop_active(zone_id)
+        assert not await operator_estop_active(zone_id, **release)
+        assert await operator_estop_active(zone_id, node_uid='nd-other', release_cmd_id=command_id)
+        assert await operator_estop_active(zone_id, node_uid=uid, release_cmd_id='wrong')
+        await create_zone_event(zone_id, 'EMERGENCY_STOP_ACTIVATED', {'source': 'node_event', 'node_uid': uid})
+        assert await operator_estop_active(zone_id, **release)
+        await create_zone_event(zone_id, 'EMERGENCY_STOP_RELEASED', {'source': 'node_event', 'node_uid': uid})
+        assert await operator_estop_active(zone_id, **release)
+        await create_zone_event(zone_id, 'EMERGENCY_STOP_ACTIVATED', {'source': 'operator'})
+        assert await operator_estop_active(zone_id, **release)
     finally:
         await _cleanup_greenhouse(greenhouse_id=seeded['greenhouse_id'], zone_id=zone_id, sensor_ids=seeded['sensor_ids'])

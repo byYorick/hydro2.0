@@ -45,6 +45,8 @@ class ZoneEstopController extends Controller
             $action,
             $request->user(),
             $request->validated('reason'),
+            $request->validated('confirm_release_id'),
+            $request->validated('stop_event_id'),
         );
 
         return response()->json([

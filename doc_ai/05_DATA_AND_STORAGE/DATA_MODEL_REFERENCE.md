@@ -2833,21 +2833,18 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 Laravel migration 2026_11_14_100000 создаёт database-scoped NOLOGIN роли hl/ae/bridge/aggregator. Явная матрица прав находится в App\Support\Database\RuntimeRoleGrants; проверка — php artisan hydro:db-runtime-roles --check. Схема таблиц и владелец миграций не меняются. Имена ролей выводятся read-only командой; явный `--apply` транзакционно повторяет выдачу управляемых grants после restore и выполняет проверку. Login-учётки подключаются отдельно и наследуют capability role. Мигратор требует CREATEROLE. Rollback отзывает права без удаления данных/NOLOGIN ролей. Не выдавать runtime users владение объектами, SUPERUSER или административные memberships. Порядок перехода и результаты проверки: [исправления аудита](../08_SECURITY_AND_OPS/AUDIT_FIXES_2026_11_14.md).
 
 
-### Operator E-STOP: latch and delivery confirmation
+### Операторский E-STOP и подтверждение доставки
 
-Operator E-STOP is an independent zone latch stored in existing `zone_events`
-(`EMERGENCY_STOP_ACTIVATED` / `EMERGENCY_STOP_RELEASED`, `payload_json.source=operator`,
-`channel=storage_state`). Optional `payload_json.dispatch` contains `action` and
-`commands[]` (`node_uid`, `cmd_id`, optional `error`). No schema change.
-Laravel dispatches signed Protocol 2.0 `enter_safe_mode` / existing `exit_safe_mode`
-on the existing `system` channel via HL. Stop confirms only after all targeted
-actuator nodes report terminal DONE; missing replies stay pending, errors fail.
-Status API adds `stop_status` and `release_status` (`not_requested`, `pending`,
-`confirmed`, `failed`) without removing existing fields. `active` is the admission
-latch, not proof of physical OFF. Old firmware rejecting `enter_safe_mode` must
-remain visibly unconfirmed; updated firmware and deferred hardware acceptance
-are required before physical guarantees. Release requires no active AE task/lease
-and never restores outputs. See AE3_IRR_FAILSAFE_AND_ESTOP_CONTRACT.md.
+В журнале `zone_events` сохраняются события `EMERGENCY_STOP_ACTIVATED`,
+`EMERGENCY_STOP_RELEASE_REQUESTED` и `EMERGENCY_STOP_RELEASED` с
+`payload_json.source=operator` и `channel=storage_state`. Текущее состояние
+хранится отдельно в `zone_estop_sources`. В `payload_json.dispatch` записаны
+`action`, `unknown_nodes` и массив `commands` с `node_id`, `node_uid`,
+`cmd_id` и при необходимости `error`. Для завершения сброса записывается
+`confirm_release_id`. Статусы доставки `stop_status` и `release_status` в API
+относятся к текущей операции. Допустимы `not_requested`, `pending`, `confirmed`
+и `failed`. Только полный непустой набор соответствующих DONE допускает
+`confirmed`. Показания привода проверяют отдельно. См. AE3_IRR_FAILSAFE_AND_ESTOP_CONTRACT.md.
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0
 
@@ -2885,3 +2882,19 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 Нефинитные исходные значения в decision JSON не попадают.
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0
+
+### H09 · Текущее состояние аварийного запрета
+
+`zone_estop_sources` хранит строку на пару `zone_id, source_key` (operator либо
+node с UID). Запись события и обновление текущего состояния выполняются в одной
+транзакции триггером PostgreSQL. `event_id` задаёт версию серверной операции,
+`occurred_at` — время события, `payload_json` — причину и снимок рассылки, включая `dispatch.unknown_nodes` для неопознанных адресатов.
+`invalidated` исключает подтверждение после нового местного стопа.
+`active` сохраняет запрет до отдельной сверки. Отпускание входа не равно сбросу.
+Для миграции учитывать и zone_events_archive. Старые операторские снятия без
+проверенной операции требуют повторной сверки. Удаление строк истории не
+обновляет состояние. Команды привязаны к зоне, node_id, node_uid, system и cmd_id.
+При установке обновить роли через hydro:db-runtime-roles и проверить доступ HL.
+Откат после архивации требует сохранения текущих запретов и ручной сверки.
+
+Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.

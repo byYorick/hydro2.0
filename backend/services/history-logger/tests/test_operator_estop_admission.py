@@ -11,7 +11,7 @@ async def test_operator_latch_blocks_every_principal(source,cmd,params):
     with pytest.raises(HTTPException) as exc:
         await reject_if_zone_lease_held(zone_id=7,cmd=cmd,params=params,source=source,fetch_fn=fetch)
     assert exc.value.status_code==409 and exc.value.detail['error']=='estop_active'
-    assert 'zone_events' in fetch.await_args.args[0]
+    assert 'zone_estop_sources' in fetch.await_args.args[0]
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('cmd,params',[('enter_safe_mode',{}),('set_relay',{'state':False}),('set_pwm',{'duty':0}),('state',{})])
@@ -75,3 +75,43 @@ async def test_stop_during_mqtt_reconnect_is_rechecked_before_wire_enqueue(monke
     assert exc.value.status_code == 409
     client.start.assert_awaited_once()
     wire_publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('cmd,channel,params', [
+    ('exit_safe_mode', 'pump', {}), ('exit_safe_mode', 'system', {'state': True}),
+    ('run_pump', 'system', {}), ('dose', 'system', {}),
+])
+async def test_only_plain_system_exit_may_use_a_release_reservation(cmd, channel, params):
+    query = AsyncMock(return_value=[{'type': 'EMERGENCY_STOP_RELEASE_REQUESTED'}])
+    with pytest.raises(HTTPException) as exc:
+        await reject_if_operator_estop_active(
+            zone_id=7, cmd=cmd, params=params, channel=channel, node_uid='nd-1',
+            cmd_id='reserved', fetch_fn=query,
+        )
+    assert exc.value.status_code == 409
+    assert query.await_args.args[1:] == (7,)
+
+
+@pytest.mark.asyncio
+async def test_new_stop_during_exit_reconnect_prevents_wire_publish(monkeypatch):
+    from commands import publisher
+    query = AsyncMock(side_effect=[[], [{'type': 'EMERGENCY_STOP_ACTIVATED'}]])
+    wire = AsyncMock()
+
+    async def reconnect(*args, before_publish, **kwargs):
+        await before_publish()
+        await wire()
+
+    monkeypatch.setattr(publisher, 'fetch', query)
+    monkeypatch.setattr(publisher, 'get_mqtt_client', AsyncMock())
+    monkeypatch.setattr(publisher, 'publish_command_mqtt', reconnect)
+    monkeypatch.setattr(publisher, 'mark_command_send_failed', AsyncMock())
+    with pytest.raises(HTTPException) as exc:
+        await publisher.publish_command_with_retry(
+            payload={'params': {}}, cmd_id='reserved', cmd_name='exit_safe_mode', zone_id=7,
+            node_uid='nd-1', channel='system', effective_gh_uid='gh-1', zone_uid='zn-1',
+        )
+    assert exc.value.status_code == 409
+    assert [call.args[1:] for call in query.await_args_list] == [(7, 'reserved', 'nd-1')] * 2
+    wire.assert_not_awaited()

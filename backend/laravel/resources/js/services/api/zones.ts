@@ -257,7 +257,7 @@ export const zonesApi = {
    */
   applyEstop(
     zoneId: number,
-    payload: { action: 'engage' | 'release'; reason?: string },
+    payload: { action: 'engage' | 'release'; reason?: string; confirm_release_id?: number; stop_event_id?: number },
   ): Promise<ZoneEstopApplyResult> {
     return apiPost<ZoneEstopApplyResult>(`/zones/${zoneId}/estop`, payload)
   },

@@ -83,7 +83,10 @@
       <ZoneEstopControl
         v-if="showEstopControl"
         :active="estopActive"
+        :event-id="estopEventId"
+        :physical-active="estopPhysicalActive"
         :busy="estopBusy"
+        :engaging="estopEngaging"
         :stop-status="estopStopStatus"
         :release-status="estopReleaseStatus"
         :can-engage="canEngageEstop"
@@ -181,9 +184,12 @@ interface Props {
   pauseLoading?: boolean
   nextPhaseLoading?: boolean
   estopActive?: boolean
+  estopEventId?: number | null
+  estopPhysicalActive?: boolean
   estopStopStatus?: EstopDeliveryStatus
   estopReleaseStatus?: EstopDeliveryStatus
   estopBusy?: boolean
+  estopEngaging?: boolean
   solutionLabel?: string | null
 }
 

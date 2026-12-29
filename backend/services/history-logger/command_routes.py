@@ -260,6 +260,8 @@ async def _publish_command_core(
             cmd=req.cmd or "",
             params=req.params,
             source=command_source,
+            cmd_id=req.cmd_id,
+            channel=channel,
             node_uid=node_uid,
             node_id=node_id,
             fetch_fn=fetch,

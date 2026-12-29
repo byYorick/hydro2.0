@@ -7,7 +7,9 @@ export function useZoneEstop(zoneId: Ref<number | null | undefined>) {
   const status = ref<ZoneEstopStatus | null>(null)
   const solutionPercent = ref<number | null | undefined>(undefined)
   const loading = ref(false)
-  const busy = ref(false)
+  const pendingAction = ref<'engage' | 'release' | null>(null)
+  const busy = computed(() => pendingAction.value !== null)
+  const engaging = computed(() => pendingAction.value === 'engage')
   const active = computed(() => status.value?.active === true)
   let generation = 0
   let statusRequest = 0
@@ -48,15 +50,24 @@ export function useZoneEstop(zoneId: Ref<number | null | undefined>) {
     const id = zoneId.value
     if (!id) throw new Error('Зона не найдена')
     const current = generation
-    ++statusRequest
-    busy.value = true
+    const request = ++statusRequest
+    pendingAction.value = action
     try {
-      const result = await api.zones.applyEstop(id, { action, ...(reason ? { reason } : {}) })
+      const latch = status.value
+      const version = action === 'release' && latch?.event_id
+        ? latch.release_status === 'confirmed'
+          ? { confirm_release_id: latch.event_id }
+          : { stop_event_id: latch.event_id }
+        : {}
+      const result = await api.zones.applyEstop(id, { action, ...(reason ? { reason } : {}), ...version })
       const next = readEstopStatus(result)
-      if (current === generation && next) status.value = next
+      if (current !== generation || request !== statusRequest) {
+        throw new Error('Операция изменилась. Проверьте текущее состояние зоны.')
+      }
+      if (next) status.value = next
       return result
     } finally {
-      if (current === generation) busy.value = false
+      if (current === generation && request === statusRequest) pendingAction.value = null
     }
   }
 
@@ -64,7 +75,7 @@ export function useZoneEstop(zoneId: Ref<number | null | undefined>) {
     ++generation
     status.value = null
     solutionPercent.value = undefined
-    busy.value = false
+    pendingAction.value = null
     void refresh()
   }, { immediate: true })
 
@@ -74,7 +85,7 @@ export function useZoneEstop(zoneId: Ref<number | null | undefined>) {
   }
 
   return {
-    status, active, solutionPercent, loading, busy, refresh,
+    status, active, solutionPercent, loading, busy, engaging, refresh,
     engage: (reason?: string) => apply('engage', reason),
     release: (reason: string) => apply('release', reason),
   }

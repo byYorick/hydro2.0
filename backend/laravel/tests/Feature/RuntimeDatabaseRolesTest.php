@@ -21,6 +21,8 @@ class RuntimeDatabaseRolesTest extends TestCase
     public function test_runtime_services_have_separate_write_capabilities(): void
     {
         $this->assertTrue($this->allowed('hl', 'commands', 'INSERT'));
+        $this->assertTrue($this->allowed('hl', 'zone_estop_sources', 'SELECT'));
+        $this->assertFalse($this->allowed('hl', 'zone_estop_sources', 'INSERT,UPDATE,DELETE'));
         $this->assertFalse($this->allowed('ae', 'commands', 'INSERT'));
         $this->assertTrue($this->allowed('ae', 'ae_tasks', 'UPDATE'));
         $this->assertFalse($this->allowed('hl', 'ae_tasks', 'UPDATE'));

@@ -12,6 +12,7 @@ use App\Services\PythonBridgeService;
 use App\Services\ZoneEstopService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\RefreshDatabase;
 use Tests\TestCase;
@@ -25,9 +26,12 @@ class ZoneEstopEndpointTest extends TestCase
         $zone = Zone::factory()->create();
         $user = User::factory()->create(['role' => 'operator']);
 
-        $this->mock(PythonBridgeService::class, function ($mock): void {
-            $mock->shouldReceive('sendNodeCommand')->once()->withArgs(fn ($node, $payload) => $payload['cmd'] === 'exit_safe_mode' && $payload['channel'] === 'system')->andReturn((string) Str::uuid());
-        });
+        $node = DeviceNode::factory()->create([
+            'zone_id' => $zone->id,
+            'status' => 'online',
+            'type' => 'ph',
+        ]);
+        $this->mockDelivery(2);
 
         $engaged = $this->actingAs($user)->postJson("/api/zones/{$zone->id}/estop", [
             'action' => 'engage',
@@ -46,11 +50,6 @@ class ZoneEstopEndpointTest extends TestCase
         ]);
         $this->assertAudit($zone->id, $user->id, 'engage', 'engaged');
 
-        $node = DeviceNode::factory()->create([
-            'zone_id' => $zone->id,
-            'status' => 'online',
-            'type' => 'ph',
-        ]);
         $this->actingAs($user)->postJson("/api/nodes/{$node->id}/commands", [
             'cmd' => 'dose',
             'channel' => 'pump_acid',
@@ -59,9 +58,20 @@ class ZoneEstopEndpointTest extends TestCase
 
         $released = $this->actingAs($user)->postJson("/api/zones/{$zone->id}/estop", [
             'action' => 'release',
-            'reason' => 'дым устранён',
+            'reason' => 'дым устранён', 'stop_event_id' => $engaged->json('data.estop.event_id'),
         ]);
         $released->assertOk()
+            ->assertJsonPath('data.result', 'release_requested')
+            ->assertJsonPath('data.estop.active', true)
+            ->assertJsonPath('data.estop.release_status', 'pending');
+        $this->assertAudit($zone->id, $user->id, 'release', 'release_requested');
+        Command::where('cmd', 'exit_safe_mode')->update(['status' => 'DONE']);
+        $this->getJson("/api/zones/{$zone->id}/estop")
+            ->assertJsonPath('data.estop.active', true)->assertJsonPath('data.estop.release_status', 'confirmed');
+        $this->postJson("/api/zones/{$zone->id}/estop", [
+            'action' => 'release', 'reason' => 'все выходы проверены',
+            'confirm_release_id' => $released->json('data.estop.event_id'),
+        ])->assertOk()
             ->assertJsonPath('data.result', 'released')
             ->assertJsonPath('data.estop.active', false);
         $this->assertAudit($zone->id, $user->id, 'release', 'released');
@@ -118,8 +128,7 @@ class ZoneEstopEndpointTest extends TestCase
                 $this->assertTrue(app(ZoneEstopService::class)->status($zone)['active']);
 
                 return $payload['cmd'] === 'enter_safe_mode' && $payload['channel'] === 'system';
-            })->andReturnUsing(function ($node, $payload): string {
-                $id = (string) Str::uuid();
+            })->andReturnUsing(function ($node, $payload, $id): string {
                 Command::create(['zone_id' => $node->zone_id, 'node_id' => $node->id,
                     'cmd_id' => $id, 'cmd' => $payload['cmd'], 'channel' => 'system', 'status' => 'SENT']);
 
@@ -181,13 +190,16 @@ class ZoneEstopEndpointTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'operator']))
             ->postJson("/api/zones/{$zone->id}/estop", ['action' => 'engage'])->assertOk();
         $this->postJson("/api/zones/{$zone->id}/estop", ['action' => 'release', 'reason' => 'операторский стоп снят'])
-            ->assertOk()->assertJsonPath('data.estop.active', true)->assertJsonPath('data.estop.node_uid', 'nd-peer');
+            ->assertStatus(409)->assertJsonPath('code', 'estop_physical_active');
+        $this->getJson("/api/zones/{$zone->id}/estop")->assertJsonPath('data.estop.active', true)
+            ->assertJsonPath('data.estop.node_uid', 'nd-peer');
         ZoneEvent::create(['zone_id' => $zone->id, 'type' => 'EMERGENCY_STOP_RELEASED',
             'payload_json' => ['source' => 'node_event', 'node_uid' => 'nd-other']]);
         $this->getJson("/api/zones/{$zone->id}/estop")->assertJsonPath('data.estop.active', true);
         ZoneEvent::create(['zone_id' => $zone->id, 'type' => 'EMERGENCY_STOP_RELEASED',
             'payload_json' => ['source' => 'node_event', 'node_uid' => 'nd-peer']]);
-        $this->getJson("/api/zones/{$zone->id}/estop")->assertJsonPath('data.estop.active', false);
+        $this->getJson("/api/zones/{$zone->id}/estop")->assertJsonPath('data.estop.active', true)
+            ->assertJsonPath('data.estop.physical_active', false);
     }
 
     public function test_operator_stop_notifies_existing_ae_zone_event_channel(): void
@@ -207,6 +219,234 @@ class ZoneEstopEndpointTest extends TestCase
         $this->assertSame('operator', $payload['source']);
         $this->assertSame('storage_state', $payload['channel']);
         $this->assertSame('EMERGENCY_STOP_ACTIVATED', $payload['event_type']);
+    }
+
+    public function test_empty_dispatch_cannot_confirm_stop(): void
+    {
+        $zone = Zone::factory()->create();
+        $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->postJson("/api/zones/{$zone->id}/estop", ['action' => 'engage'])
+            ->assertOk()->assertJsonPath('data.estop.active', true)
+            ->assertJsonPath('data.estop.stop_status', 'failed')
+            ->assertJsonPath('data.estop.target_state', 'unknown');
+    }
+
+    public function test_archiving_an_old_latch_does_not_change_admission(): void
+    {
+        $zone = Zone::factory()->create();
+        DB::table('zone_events')->insert([
+            'zone_id' => $zone->id, 'type' => 'EMERGENCY_STOP_ACTIVATED',
+            'payload_json' => json_encode(['source' => 'operator']),
+            'created_at' => now()->subDays(181),
+        ]);
+        $estop = app(ZoneEstopService::class);
+        $before = $estop->status($zone);
+        $this->assertTrue($before['active']);
+        $this->artisan('zone-events:archive')->assertSuccessful();
+        $this->assertDatabaseMissing('zone_events', ['id' => $before['event_id']]);
+        $this->assertSame($before, $estop->status($zone));
+    }
+
+    public function test_failed_release_keeps_manual_commands_blocked(): void
+    {
+        $zone = Zone::factory()->create();
+        $node = DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'ph', 'status' => 'online']);
+        $this->mock(PythonBridgeService::class, function ($mock): void {
+            $mock->shouldReceive('sendNodeCommand')->twice()->andReturnUsing(function ($node, $payload, $id = null) {
+                if ($payload['cmd'] === 'exit_safe_mode') {
+                    throw new \RuntimeException('HL unavailable');
+                }
+                $id ??= (string) Str::uuid();
+                Command::create(['zone_id' => $node->zone_id, 'node_id' => $node->id,
+                    'cmd_id' => $id, 'cmd' => $payload['cmd'], 'channel' => 'system', 'status' => 'DONE']);
+
+                return $id;
+            });
+        });
+        $url = "/api/zones/{$zone->id}/estop";
+        $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->postJson($url, ['action' => 'engage'])->assertOk()->assertJsonPath('data.estop.stop_status', 'confirmed');
+        $this->postJson($url, ['action' => 'release', 'reason' => 'место осмотрено',
+            'stop_event_id' => $this->getJson($url)->json('data.estop.event_id')])
+            ->assertOk()->assertJsonPath('data.estop.release_status', 'failed')
+            ->assertJsonPath('data.estop.active', true);
+        $this->postJson("/api/nodes/{$node->id}/commands", [
+            'cmd' => 'dose', 'channel' => 'pump_acid', 'params' => ['ml' => 1],
+        ])->assertStatus(409)->assertJsonPath('code', 'estop_active');
+    }
+
+    public function test_two_of_three_done_and_wrong_command_never_confirm_stop(): void
+    {
+        $zone = Zone::factory()->create();
+        $nodes = DeviceNode::factory()->count(3)->create(['zone_id' => $zone->id, 'type' => 'ph']);
+        $this->mockDelivery(3);
+        $url = "/api/zones/{$zone->id}/estop";
+        $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->postJson($url, ['action' => 'engage'])->assertOk();
+        $last = Command::query()->where('node_id', $nodes->last()->id);
+        $last->update(['status' => 'ACK']);
+        $this->getJson($url)->assertJsonPath('data.estop.stop_status', 'pending')
+            ->assertJsonPath('data.estop.unconfirmed_nodes', [$nodes->last()->uid]);
+        $this->postJson($url, ['action' => 'release', 'reason' => 'контроль'])->assertStatus(409);
+        $last->update(['status' => 'DONE', 'cmd' => 'exit_safe_mode']);
+        $this->getJson($url)->assertJsonPath('data.estop.stop_status', 'failed');
+        $last->update(['cmd' => 'enter_safe_mode']);
+        $this->getJson($url)->assertJsonPath('data.estop.stop_status', 'confirmed');
+        $nodes->last()->update(['zone_id' => null]);
+        $this->getJson($url)->assertJsonPath('data.estop.target_state', 'changed')
+            ->assertJsonPath('data.estop.stop_status', 'failed')
+            ->assertJsonPath('data.estop.unconfirmed_nodes', [$nodes->last()->uid]);
+    }
+
+    public function test_new_stop_invalidates_release_even_after_late_done(): void
+    {
+        $zone = Zone::factory()->create();
+        DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'ph']);
+        $this->mockDelivery(3);
+        $url = "/api/zones/{$zone->id}/estop";
+        $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->postJson($url, ['action' => 'engage'])->assertOk();
+        $release = ['action' => 'release', 'reason' => 'контроль на месте'];
+        $stop = $this->getJson($url)->json('data.estop.event_id');
+        $this->postJson($url, $release + ['stop_event_id' => $stop + 1])->assertStatus(409);
+        $id = $this->postJson($url, $release + ['stop_event_id' => $stop])->assertOk()
+            ->assertJsonPath('data.estop.active', true)
+            ->assertJsonPath('data.estop.release_status', 'pending')->json('data.estop.event_id');
+        $confirm = $release + ['confirm_release_id' => $id];
+        $this->postJson($url, $confirm)->assertStatus(409);
+        $this->postJson($url, ['action' => 'engage'])->assertOk();
+        Command::where('cmd', 'exit_safe_mode')->update(['status' => 'DONE']);
+        $this->postJson($url, $confirm)->assertStatus(409)->assertJsonPath('code', 'estop_release_stale');
+        $this->getJson($url)->assertJsonPath('data.estop.active', true)
+            ->assertJsonPath('data.estop.release_status', 'not_requested');
+    }
+
+    public function test_local_press_and_release_during_reset_invalidates_attempt(): void
+    {
+        $zone = Zone::factory()->create();
+        DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'ph']);
+        $this->mockDelivery(2);
+        $url = "/api/zones/{$zone->id}/estop";
+        $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->postJson($url, ['action' => 'engage'])->assertOk();
+        $release = ['action' => 'release', 'reason' => 'контроль на месте'];
+        $stop = $this->getJson($url)->json('data.estop.event_id');
+        $this->postJson($url, $release + ['stop_event_id' => $stop + 1])->assertStatus(409);
+        $id = $this->postJson($url, $release + ['stop_event_id' => $stop])->assertOk()->json('data.estop.event_id');
+        foreach (['EMERGENCY_STOP_ACTIVATED', 'EMERGENCY_STOP_RELEASED'] as $type) {
+            ZoneEvent::create(['zone_id' => $zone->id, 'type' => $type,
+                'payload_json' => ['source' => 'node_event', 'node_uid' => 'nd-contact']]);
+        }
+        Command::where('cmd', 'exit_safe_mode')->update(['status' => 'DONE']);
+        $this->postJson($url, $release + ['confirm_release_id' => $id])->assertStatus(409);
+        $this->getJson($url)->assertJsonPath('data.estop.active', true)
+            ->assertJsonPath('data.estop.release_status', 'failed');
+    }
+
+    public function test_migration_recovers_archived_latch_and_blocks_unverified_legacy_reset(): void
+    {
+        $zone = Zone::factory()->create();
+        $migration = require database_path('migrations/2026_11_19_100000_create_zone_estop_sources.php');
+        $migration->down();
+        DB::table('zone_events_archive')->insert([
+            'zone_id' => $zone->id, 'type' => 'EMERGENCY_STOP_ACTIVATED',
+            'details' => json_encode(['source' => 'node_event', 'node_uid' => 'nd-contact']),
+            'created_at' => now()->subDays(181),
+        ]);
+        ZoneEvent::create(['zone_id' => $zone->id, 'type' => 'EMERGENCY_STOP_RELEASED',
+            'payload_json' => ['source' => 'operator']]);
+        $migration->up();
+        $state = app(ZoneEstopService::class)->status($zone);
+        $this->assertTrue($state['active']);
+        $this->assertTrue($state['physical_active']);
+        $this->assertSame('nd-contact', $state['node_uid']);
+        $this->assertSame('failed', $state['stop_status']);
+        $this->assertDatabaseHas('zone_estop_sources', [
+            'zone_id' => $zone->id, 'source_key' => 'operator', 'active' => true,
+        ]);
+    }
+
+    public function test_latched_contact_requires_operator_reset_after_release(): void
+    {
+        $zone = Zone::factory()->create();
+        DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'ph']);
+        $url = "/api/zones/{$zone->id}/estop";
+        $this->actingAs(User::factory()->create(['role' => 'operator']));
+        foreach (['EMERGENCY_STOP_ACTIVATED', 'EMERGENCY_STOP_RELEASED'] as $type) {
+            ZoneEvent::create(['zone_id' => $zone->id, 'type' => $type,
+                'payload_json' => ['source' => 'node_event', 'node_uid' => 'nd-contact']]);
+            $this->getJson($url)->assertJsonPath('data.estop.active', true);
+        }
+        $this->mockDelivery(2);
+        $stopId = $this->postJson($url, ['action' => 'engage'])->assertOk()->json('data.estop.event_id');
+        $release = ['action' => 'release', 'reason' => 'Вход проверен'];
+        $this->postJson($url, $release)->assertStatus(409);
+        $id = $this->postJson($url, $release + ['stop_event_id' => $stopId])
+            ->assertOk()->json('data.estop.event_id');
+        Command::where('cmd', 'exit_safe_mode')->update(['status' => 'DONE']);
+        $confirm = $release + ['confirm_release_id' => $id];
+        DB::table('ae_zone_leases')->insert(['zone_id' => $zone->id, 'owner' => 'test-worker',
+            'leased_until' => now()->addMinute(), 'updated_at' => now()]);
+        $this->postJson($url, $confirm)->assertStatus(409)->assertJsonPath('code', 'ae3_zone_lease_held');
+        DB::table('ae_zone_leases')->where('zone_id', $zone->id)->delete();
+        $this->postJson($url, $confirm)->assertOk()->assertJsonPath('data.estop.active', false);
+        $this->postJson($url, $confirm)->assertStatus(409);
+    }
+
+    public function test_sensor_only_and_unidentified_nodes_are_not_confirmed_stops(): void
+    {
+        $zone = Zone::factory()->create();
+        $this->mockDelivery(1);
+        DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'water_sensor']);
+        $url = "/api/zones/{$zone->id}/estop";
+        $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->postJson($url, ['action' => 'engage'])->assertOk()
+            ->assertJsonPath('data.estop.target_state', 'empty')
+            ->assertJsonPath('data.estop.stop_status', 'failed');
+        $unknown = DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'unknown']);
+        DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'light']);
+        $this->postJson($url, ['action' => 'engage'])->assertOk()
+            ->assertJsonPath('data.estop.target_state', 'unknown')
+            ->assertJsonPath('data.estop.unconfirmed_nodes', [$unknown->uid])
+            ->assertJsonPath('data.estop.stop_status', 'failed');
+        $unknown->update(['zone_id' => null]);
+        $this->getJson($url)->assertJsonPath('data.estop.target_state', 'unknown')
+            ->assertJsonPath('data.estop.unconfirmed_nodes', [$unknown->uid])
+            ->assertJsonPath('data.estop.stop_status', 'failed');
+    }
+
+    public function test_reservation_reaches_history_logger_with_the_same_id(): void
+    {
+        $zone = Zone::factory()->create();
+        $node = DeviceNode::factory()->create(['zone_id' => $zone->id, 'type' => 'recirculation']);
+        config(['services.history_logger.url' => 'http://example.invalid']);
+        Http::fake(['*' => Http::response(['status' => 'ok'], 200)]);
+        $url = "/api/zones/{$zone->id}/estop";
+        $stopId = $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->postJson($url, ['action' => 'engage'])->assertOk()->json('data.estop.event_id');
+        Command::where('cmd', 'enter_safe_mode')->update(['status' => 'DONE']);
+        $this->postJson($url, ['action' => 'release', 'reason' => 'вход проверен', 'stop_event_id' => $stopId])
+            ->assertOk()->assertJsonPath('data.estop.release_status', 'pending');
+        $state = DB::table('zone_estop_sources')->where('zone_id', $zone->id)->first();
+        $entry = json_decode($state->payload_json, true)['dispatch']['commands'][0];
+        Http::assertSent(fn ($request) => $request['cmd_id'] === $entry['cmd_id']
+            && $request['node_uid'] === $node->uid && $request['cmd'] === 'exit_safe_mode'
+            && $request['channel'] === 'system');
+        $this->assertDatabaseHas('commands', ['node_id' => $node->id, 'cmd_id' => $entry['cmd_id']]);
+    }
+
+    private function mockDelivery(int $count): void
+    {
+        $this->mock(PythonBridgeService::class, function ($mock) use ($count): void {
+            $mock->shouldReceive('sendNodeCommand')->times($count)
+                ->andReturnUsing(function ($node, $payload, $id): string {
+                    Command::create(['zone_id' => $node->zone_id, 'node_id' => $node->id,
+                        'cmd_id' => $id, 'cmd' => $payload['cmd'], 'channel' => $payload['channel'],
+                        'status' => $payload['cmd'] === 'enter_safe_mode' ? 'DONE' : 'SENT']);
+
+                    return $id;
+                });
+        });
     }
 
     private function assertAudit(int $zoneId, int $userId, string $action, string $result): void

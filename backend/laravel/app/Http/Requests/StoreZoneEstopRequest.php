@@ -18,6 +18,8 @@ class StoreZoneEstopRequest extends FormRequest
     {
         return [
             'action' => ['required', 'string', 'in:engage,release'],
+            'stop_event_id' => ['sometimes', 'integer', 'min:1', 'prohibited_unless:action,release', 'prohibits:confirm_release_id'],
+            'confirm_release_id' => ['sometimes', 'integer', 'min:1', 'prohibited_unless:action,release'],
             'reason' => ['nullable', 'string', 'max:500'],
         ];
     }

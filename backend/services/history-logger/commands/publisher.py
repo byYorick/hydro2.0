@@ -65,6 +65,7 @@ async def publish_command_with_retry(
     async def admit() -> None:
         await reject_if_operator_estop_active(
             zone_id=zone_id, cmd=cmd_name, params=payload.get("params"), fetch_fn=fetch,
+            node_uid=node_uid, cmd_id=cmd_id, channel=channel,
         )
 
     for attempt in range(max_retries):

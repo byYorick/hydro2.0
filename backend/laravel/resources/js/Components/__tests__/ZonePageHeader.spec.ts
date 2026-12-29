@@ -115,11 +115,11 @@ describe('ZonePageHeader', () => {
   })
 
   it('блокирует полив, пока аварийная остановка активна', () => {
-    const wrapper = mountHeader('operator', { estopActive: true })
+    const wrapper = mountHeader('operator', { estopActive: true, estopEventId: 7, estopStopStatus: 'confirmed' })
     const water = wrapper.get('[data-testid="zone-header-water"]')
     expect(water.attributes('disabled')).toBeDefined()
     expect(water.attributes('title')).toContain('Аварийная остановка активна, ручные команды заблокированы')
-    expect(wrapper.get('[data-testid="zone-estop-release"]').text()).toBe('Снять аварийную остановку')
-    expect(wrapper.find('[data-testid="zone-estop-engage"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="zone-estop-release"]').text()).toBe('Запросить снятие')
+    expect(wrapper.find('[data-testid="zone-estop-engage"]').exists()).toBe(true)
   })
 })
