@@ -607,6 +607,13 @@ jobs:
           cp .env.example .env
           php artisan key:generate
           php artisan migrate --force
+      - name: Install local MQTT broker for T13
+        if: matrix.service == 'history-logger'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mosquitto mosquitto-clients
+          command -v mosquitto
+          command -v mosquitto_pub
       - name: Test service
         working-directory: backend/services/${{ matrix.service }}
         run: pytest -ra --junitxml=test-results.xml
