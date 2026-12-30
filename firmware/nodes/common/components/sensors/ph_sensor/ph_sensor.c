@@ -29,6 +29,12 @@
 
 static const char *TAG = "ph_sensor";
 
+#define PH_SENSOR_DEFAULT_MIN 4.0f
+#define PH_SENSOR_DEFAULT_MAX 10.0f
+#define PH_SENSOR_FILTER_SIZE 5
+#define PH_SENSOR_ADC_VREF 3300  // 3.3V в милливольтах
+#define PH_SENSOR_ADC_RESOLUTION 4095  // 12-bit ADC
+
 // Внутренние структуры
 static struct {
     bool initialized;
@@ -37,8 +43,8 @@ static struct {
     size_t cal_points_count;
     ph_calibration_method_t cal_method;
     
-    // Медианный фильтр
-    float *filter_buffer;
+    // Медианный фильтр: буфер статический, без malloc в hot-path
+    float filter_buffer[PH_SENSOR_FILTER_SIZE];
     size_t filter_size;
     size_t filter_index;
     bool filter_ready;
@@ -48,13 +54,6 @@ static struct {
     adc_channel_t adc_channel;
     adc_atten_t adc_atten;
 } s_ph_sensor = {0};
-
-// Константы
-#define PH_SENSOR_DEFAULT_MIN 4.0f
-#define PH_SENSOR_DEFAULT_MAX 10.0f
-#define PH_SENSOR_FILTER_SIZE 5
-#define PH_SENSOR_ADC_VREF 3300  // 3.3V в милливольтах
-#define PH_SENSOR_ADC_RESOLUTION 4095  // 12-bit ADC
 
 // Внутренние функции
 static float ph_sensor_apply_calibration(float raw_value);
@@ -131,36 +130,26 @@ static float ph_sensor_apply_temp_compensation(float ph_value, float temperature
  * @brief Медианный фильтр
  */
 static float ph_sensor_median_filter(float value) {
-    if (s_ph_sensor.filter_buffer == NULL) {
+    float sorted[PH_SENSOR_FILTER_SIZE];
+
+    if (s_ph_sensor.filter_size == 0) {
         return value;
     }
-    
-    // Добавление значения в буфер
+
     s_ph_sensor.filter_buffer[s_ph_sensor.filter_index] = value;
     s_ph_sensor.filter_index = (s_ph_sensor.filter_index + 1) % s_ph_sensor.filter_size;
-    
+
     if (!s_ph_sensor.filter_ready && s_ph_sensor.filter_index == 0) {
         s_ph_sensor.filter_ready = true;
     }
-    
+
     if (!s_ph_sensor.filter_ready) {
         return value;
     }
-    
-    // Копирование и сортировка
-    float *sorted = malloc(s_ph_sensor.filter_size * sizeof(float));
-    if (sorted == NULL) {
-        return value;
-    }
-    
+
     memcpy(sorted, s_ph_sensor.filter_buffer, s_ph_sensor.filter_size * sizeof(float));
     qsort(sorted, s_ph_sensor.filter_size, sizeof(float), compare_float);
-    
-    // Медиана
-    float median = sorted[s_ph_sensor.filter_size / 2];
-    free(sorted);
-    
-    return median;
+    return sorted[s_ph_sensor.filter_size / 2];
 }
 
 /**
@@ -288,15 +277,7 @@ esp_err_t ph_sensor_init(const ph_sensor_config_t *config) {
     
     // Инициализация медианного фильтра
     s_ph_sensor.filter_size = PH_SENSOR_FILTER_SIZE;
-    s_ph_sensor.filter_buffer = malloc(s_ph_sensor.filter_size * sizeof(float));
-    if (s_ph_sensor.filter_buffer == NULL) {
-        ESP_LOGE(TAG, "Failed to allocate memory for filter buffer");
-        if (s_ph_sensor.cal_points != NULL) {
-            free(s_ph_sensor.cal_points);
-        }
-        return ESP_ERR_NO_MEM;
-    }
-    memset(s_ph_sensor.filter_buffer, 0, s_ph_sensor.filter_size * sizeof(float));
+    memset(s_ph_sensor.filter_buffer, 0, sizeof(s_ph_sensor.filter_buffer));
     s_ph_sensor.filter_index = 0;
     s_ph_sensor.filter_ready = false;
     
@@ -331,10 +312,8 @@ esp_err_t ph_sensor_deinit(void) {
         s_ph_sensor.cal_points = NULL;
     }
     
-    if (s_ph_sensor.filter_buffer != NULL) {
-        free(s_ph_sensor.filter_buffer);
-        s_ph_sensor.filter_buffer = NULL;
-    }
+    memset(s_ph_sensor.filter_buffer, 0, sizeof(s_ph_sensor.filter_buffer));
+    s_ph_sensor.filter_ready = false;
     
     s_ph_sensor.initialized = false;
     ESP_LOGI(TAG, "pH sensor deinitialized");
