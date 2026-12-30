@@ -30,6 +30,7 @@ typedef void (*mqtt_command_callback_t)(const char *topic, const char *channel, 
 typedef void (*mqtt_connection_callback_t)(bool connected, void *user_ctx);
 
 static const char *TAG = "node_config_handler";
+static bool s_config_sig_verified = false;
 
 // Глобальная ссылка на callback для инициализации каналов
 static node_config_channel_callback_t s_channel_init_cb = NULL;
@@ -326,6 +327,7 @@ static void node_config_handler_process_internal(
         cJSON *ts_item = cJSON_GetObjectItem(config, "ts");
         bool has_sig = cJSON_IsString(sig_item) && sig_item->valuestring && sig_item->valuestring[0] != '\0';
         bool required = config_storage_config_sig_required();
+        s_config_sig_verified = false;
         if (!config_signature_unsigned_allowed(required, has_sig)) {
             ESP_LOGE(TAG, "Unsigned config rejected after signed config was accepted");
             cJSON_Delete(config);
@@ -340,14 +342,17 @@ static void node_config_handler_process_internal(
             }
             /* Первая выдача: секрета ещё нет, подпись проверить нельзя. Не запирать узел. */
             bool ok = true;
+            bool sig_verified = false;
             if (secret[0] != '\0') {
                 char *signed_json = (char *)malloc((size_t)data_len + 2);
                 ok = signed_json != NULL &&
                      config_signature_verify_published(data, data_len, secret, signed_json, (size_t)data_len + 2);
                 free(signed_json);
+                sig_verified = ok;
             } else if (required) {
                 ok = false;
             }
+            s_config_sig_verified = sig_verified;
             int64_t ts = cJSON_IsNumber(ts_item) ? (int64_t)ts_item->valuedouble : 0;
             int64_t last_ts = 0;
             bool has_last = config_storage_get_config_ts(&last_ts);
@@ -447,11 +452,13 @@ static void node_config_handler_process_internal(
     if (apply_err == ESP_OK) {
         cJSON *applied_sig = cJSON_GetObjectItem(config, "sig");
         cJSON *applied_ts = cJSON_GetObjectItem(config, "ts");
-        if (cJSON_IsString(applied_sig) && applied_sig->valuestring && applied_sig->valuestring[0] != '\0' &&
+        if (s_config_sig_verified &&
+            cJSON_IsString(applied_sig) && applied_sig->valuestring && applied_sig->valuestring[0] != '\0' &&
             cJSON_IsNumber(applied_ts)) {
             (void)config_storage_mark_config_sig_required();
             (void)config_storage_set_config_ts((int64_t)applied_ts->valuedouble);
         }
+        s_config_sig_verified = false;
     }
     if (apply_err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to apply config: %s", esp_err_to_name(apply_err));
