@@ -1386,6 +1386,11 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
                         esp_err_t err = node_utils_set_time(unix_ts);
                         if (err == ESP_OK) {
                             ESP_LOGI(TAG, "Time synchronized successfully: %lld", (long long)unix_ts);
+                            char status_json[128];
+                            snprintf(status_json, sizeof(status_json),
+                                     "{\"status\":\"ONLINE\",\"ts\":%lld}",
+                                     (long long)node_utils_get_timestamp_seconds());
+                            (void)mqtt_manager_publish_status(status_json);
                         } else {
                             ESP_LOGE(TAG, "Failed to set time: %s", esp_err_to_name(err));
                         }
