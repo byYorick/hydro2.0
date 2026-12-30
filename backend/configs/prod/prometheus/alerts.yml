@@ -11,11 +11,15 @@ groups:
           summary: "Service {{ $labels.job }} is down"
           description: "Service {{ $labels.job }} has been down for more than 2 minutes."
 
+  # Separate evaluation cadence so other service alerts retain their thresholds.
+  - name: mqtt_connectivity
+    interval: 5s
+    rules:
       - alert: MQTTBrokerDown
         expr: |
           (min(probe_success{job="mqtt-broker"}) or vector(0)) == 0
           or (min(up{job="mqtt-broker"}) or vector(0)) == 0
-        for: 1m
+        for: 15s
         labels:
           severity: critical
         annotations:
@@ -26,8 +30,8 @@ groups:
         expr: |
           (min(mqtt_probe_success{job="mqtt-bridge"}) or vector(0)) == 0
           or (min(up{job="mqtt-bridge"}) or vector(0)) == 0
-          or ((min(mqtt_probe_last_run_timestamp_seconds{job="mqtt-bridge"}) > bool time() - 60) or vector(0)) == 0
-        for: 1m
+          or ((min(mqtt_probe_last_run_timestamp_seconds{job="mqtt-bridge"}) > bool time() - 30) or vector(0)) == 0
+        for: 15s
         labels:
           severity: critical
         annotations:

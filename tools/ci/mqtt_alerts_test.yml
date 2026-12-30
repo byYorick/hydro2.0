@@ -1,20 +1,20 @@
 rule_files:
   - /etc/prometheus/alerts.yml
-evaluation_interval: 30s
+evaluation_interval: 5s
 tests:
   - name: A healthy session must keep reporting fresh samples
-    interval: 30s
+    interval: 5s
     input_series:
       - series: 'up{job="mqtt-broker"}'
-        values: '1x9'
+        values: '1x48'
       - series: 'probe_success{job="mqtt-broker"}'
-        values: '1x9'
+        values: '1x48'
       - series: 'up{job="mqtt-bridge"}'
-        values: '1x9'
+        values: '1x48'
       - series: 'mqtt_probe_success{job="mqtt-bridge"}'
-        values: '1x9'
+        values: '1x48'
       - series: 'mqtt_probe_last_run_timestamp_seconds{job="mqtt-bridge"}'
-        values: '0+30x4 120x4'
+        values: '0 0 0 15 15 15 30 30 30 45 45 45 60 60 60 75 75 75 90 90 90 105 105 105 120x24'
     alert_rule_test:
       - eval_time: 2m
         alertname: MQTTBrokerDown
@@ -22,7 +22,10 @@ tests:
       - eval_time: 2m
         alertname: MQTTSessionDown
         exp_alerts: []
-      - eval_time: 4m
+      - eval_time: 2m40s
+        alertname: MQTTSessionDown
+        exp_alerts: []
+      - eval_time: 2m45s
         alertname: MQTTSessionDown
         exp_alerts:
           - exp_labels:
@@ -31,12 +34,12 @@ tests:
               summary: "MQTT probe session failed or missing"
               description: "Check mqtt-bridge, mqtt:8883 TLS, mqtt_probe credentials and monitoring/mqtt/probe ACL."
   - name: Missing metrics must not mask a probe outage
-    interval: 30s
+    interval: 5s
     input_series:
       - series: 'up{job="mqtt-broker"}'
-        values: '1x3'
+        values: '1x12'
       - series: 'up{job="mqtt-bridge"}'
-        values: '1x3'
+        values: '1x12'
     alert_rule_test:
       - eval_time: 1m
         alertname: MQTTBrokerDown

@@ -27,6 +27,8 @@ scrape_configs:
       - targets: ['blackbox:9115']
 
   - job_name: 'mqtt-broker'
+    scrape_interval: 5s
+    scrape_timeout: 5s
     metrics_path: /probe
     params:
       module: [mqtt_tls]
@@ -61,7 +63,8 @@ scrape_configs:
     static_configs:
       - targets: ['mqtt-bridge:9000']
     metrics_path: '/metrics'
-    scrape_interval: 30s
+    scrape_interval: 5s
+    scrape_timeout: 5s
 
   - job_name: 'history-logger'
     static_configs:

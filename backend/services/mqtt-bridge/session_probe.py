@@ -10,7 +10,7 @@ import paho.mqtt.client as mqtt
 from prometheus_client import Gauge
 
 TOPIC = "monitoring/mqtt/probe"
-INTERVAL_SEC = 15
+INTERVAL_SEC = 10
 TIMEOUT_SEC = 5
 SUCCESS = Gauge("mqtt_probe_success", "Last authenticated MQTT loopback succeeded")
 LAST_RUN = Gauge("mqtt_probe_last_run_timestamp_seconds", "Completion of last MQTT probe")

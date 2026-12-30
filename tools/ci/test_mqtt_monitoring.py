@@ -31,10 +31,10 @@ def run(directory):
     bundle = directory / "bundle"
     subprocess.run(["sh", BRIDGE / "generate_mqtt_certs.sh", certs], check=True, capture_output=True)
     prepare([], {"history_logger": "h"*40, "mqtt_bridge": "b"*40, "mqtt_probe": "p"*40}, bundle)
-    # Accelerate sampling only. Keep the actual 1m alert hold and 60s freshness limit.
+    # Test the exact production scrape and evaluation intervals.
     for source in [CONFIG / "prometheus.yml", CONFIG / "prometheus/alerts.yml", CONFIG / "blackbox.yml"]:
         target = directory / source.name
-        target.write_text(source.read_text().replace("interval: 30s", "interval: 5s"))
+        target.write_text(source.read_text())
         target.chmod(0o644)
     (certs / "ca.crt").chmod(0o644)
     (bundle / "production.acl").chmod(0o644)
@@ -56,12 +56,16 @@ def run(directory):
                 for s in json.loads(result.stdout)["data"]["result"]}
 
     def wait_for(phase, tls, session, broker_alarm, session_alarm):
-        deadline = time.monotonic() + 115
+        # Guard detection latency separately from the external T18 delivery test.
+        timeout = 60 if phase in ("auth_denied", "disconnected") else 115
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             data = query()
             state = (data.get("probe_success"), data.get("mqtt_probe_success"),
                      data.get("MQTTBrokerDown", 0), data.get("MQTTSessionDown", 0))
             print(round(time.monotonic() - started), phase, *state, flush=True)
+            if phase == "auth_denied" and (state[0] != 1 or state[2]):
+                raise AssertionError(f"Auth test lost TLS or raised a broker alarm: {state}")
             if state == (tls, session, broker_alarm, session_alarm):
                 return
             time.sleep(3)
