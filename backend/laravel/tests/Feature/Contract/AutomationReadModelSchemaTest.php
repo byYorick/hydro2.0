@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Contract;
 
+use App\Models\Zone;
+use App\Support\AutomationSchemaSnapshot;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -34,45 +36,9 @@ class AutomationReadModelSchemaTest extends TestCase
 
     private const SNAPSHOT_CI_FALLBACK_RELATIVE = 'schemas/automation_read_model_schema.json';
 
-    /**
-     * Таблицы, от которых зависит AE3. При добавлении новой зависимости — добавь и сюда,
-     * и в laravel_schema_contract.py::ALL_TABLES.
-     */
-    private const TRACKED_TABLES = [
-        'ae_tasks',
-        'ae_commands',
-        'ae_stage_transitions',
-        'ae_zone_leases',
-        'pid_state',
-        'zone_workflow_state',
-        'zone_automation_intents',
-        'zones',
-        'greenhouses',
-        'grow_cycles',
-        'grow_cycle_phases',
-        'automation_effective_bundles',
-        'automation_config_documents',
-        'sensors',
-        'telemetry_last',
-        'telemetry_samples',
-        'zone_events',
-        'nodes',
-        'node_channels',
-        'channel_bindings',
-        'pump_calibrations',
-        'alerts',
-        'commands',
-        'unassigned_node_errors',
-        'greenhouse_automation_intents',
-        'greenhouse_automation_tasks',
-        'greenhouse_automation_leases',
-        'greenhouse_automation_state',
-        'greenhouse_manual_overrides',
-    ];
-
     public function test_schema_snapshot_matches_committed(): void
     {
-        $snapshot = $this->buildSnapshot();
+        $snapshot = AutomationSchemaSnapshot::capture();
         $path = $this->resolveSnapshotPath();
 
         if (env('UPDATE_SCHEMA_SNAPSHOT')) {
@@ -101,6 +67,68 @@ class AutomationReadModelSchemaTest extends TestCase
         );
     }
 
+    public function test_release_rejects_an_unknown_or_unapplied_migration(): void
+    {
+        $this->artisan('release:check')->assertSuccessful();
+        $migration = DB::table('migrations')->orderByDesc('id')->first();
+        DB::table('migrations')->where('id', $migration->id)->update(['migration' => 'unknown_release']);
+        $this->artisan('release:check')->assertFailed();
+        DB::table('migrations')->where('id', $migration->id)->delete();
+        $this->artisan('release:check')->assertFailed();
+    }
+
+    public function test_release_rejects_schema_drift_even_with_matching_migrations(): void
+    {
+        DB::statement('ALTER TABLE zones ADD COLUMN t19_unexpected_column integer');
+        $this->artisan('release:check')->assertFailed();
+    }
+
+    public function test_failed_upgrade_leaves_previous_release_compatible(): void
+    {
+        $migrator = app('migrator');
+        $zone = Zone::factory()->create();
+        $event = [
+            'zone_id' => $zone->id,
+            'type' => 'T19_BEFORE_UPDATE',
+            'payload_json' => '{"sequence":1}',
+        ];
+        DB::table('zone_events')->insert($event);
+        $before = DB::table('zone_events')->where('zone_id', $zone->id)->orderBy('id')->get();
+        $history = $migrator->getRepository()->getRan();
+        $dir = sys_get_temp_dir().'/t19-'.bin2hex(random_bytes(6));
+        mkdir($dir, 0700);
+        $file = $dir.'/2099_01_01_000000_t19_failure.php';
+        file_put_contents($file, <<<'PHP'
+        <?php
+
+        return new class extends Illuminate\Database\Migrations\Migration
+        {
+            public function up(): void
+            {
+                throw new RuntimeException('T19 simulated migration failure');
+            }
+        };
+        PHP);
+        try {
+            $migrator->path($dir);
+            try {
+                $migrator->run([$dir]);
+                $this->fail('The failed migration must not succeed');
+            } catch (\RuntimeException $error) {
+                $this->assertSame('T19 simulated migration failure', $error->getMessage());
+            }
+            $this->artisan('release:check')->assertFailed();
+            $this->assertSame($history, $migrator->getRepository()->getRan());
+        } finally {
+            unlink($file);
+            rmdir($dir);
+        }
+
+        // Returning to the previous file set must not need a destructive down().
+        $this->artisan('release:check')->assertSuccessful();
+        $this->assertEquals($before, DB::table('zone_events')->where('zone_id', $zone->id)->orderBy('id')->get());
+    }
+
     private function resolveSnapshotPath(): string
     {
         if (is_dir('/schemas')) {
@@ -109,48 +137,5 @@ class AutomationReadModelSchemaTest extends TestCase
 
         // CI / host-локальный запуск без docker-compose: путь относительно laravel/.
         return base_path('../../'.self::SNAPSHOT_CI_FALLBACK_RELATIVE);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function buildSnapshot(): array
-    {
-        $tables = [];
-
-        $columnRows = DB::select(
-            'SELECT table_name, column_name, data_type, udt_name, is_nullable '
-            .'FROM information_schema.columns '
-            .'WHERE table_schema = current_schema() AND table_name = ANY(?::text[]) '
-            .'ORDER BY table_name, ordinal_position',
-            ['{'.implode(',', self::TRACKED_TABLES).'}']
-        );
-
-        foreach ($columnRows as $row) {
-            $tables[$row->table_name]['columns'][$row->column_name] = [
-                'data_type' => $row->data_type,
-                'udt_name' => $row->udt_name,
-                'is_nullable' => $row->is_nullable,
-            ];
-        }
-
-        foreach (self::TRACKED_TABLES as $name) {
-            if (! isset($tables[$name])) {
-                $tables[$name] = ['columns' => []]; // missing — явно зафиксируем
-            }
-        }
-
-        ksort($tables);
-        foreach ($tables as &$tbl) {
-            ksort($tbl['columns']);
-        }
-        unset($tbl);
-
-        return [
-            'version' => 1,
-            'generated_at' => date(DATE_ATOM),
-            'tracked_tables_count' => count(self::TRACKED_TABLES),
-            'tables' => $tables,
-        ];
     }
 }

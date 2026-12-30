@@ -75,6 +75,13 @@ ensure_laravel_writable_dirs() {
 ensure_laravel_writable_dirs
 configure_php_runtime_overrides
 
+if [ "${HYDRO_RELEASE_REQUIRED:-0}" = 1 ]; then
+    : "${HYDRO_RELEASE_ID:?Use the verified production release runner}"
+    : "${APP_KEY:?Missing production application key}"
+    install -d -m 755 /etc/hydro
+    php artisan release:check
+fi
+
 # Create .env file from .env.example if it doesn't exist
 if [ ! -f /app/.env ] && [ -f /app/.env.example ]; then
     echo "Creating .env file from .env.example..."
@@ -82,7 +89,7 @@ if [ ! -f /app/.env ] && [ -f /app/.env.example ]; then
 fi
 
 # Generate application key if not set
-if [ ! -f /app/.env ] || ! grep -q "APP_KEY=base64:" /app/.env 2>/dev/null; then
+if [ -z "${APP_KEY:-}" ] && { [ ! -f /app/.env ] || ! grep -q "APP_KEY=base64:" /app/.env 2>/dev/null; }; then
     echo "Generating application key..."
     php artisan key:generate --force || true
 fi

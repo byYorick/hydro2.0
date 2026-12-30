@@ -115,6 +115,62 @@ class ComposeConfigsTest(unittest.TestCase):
                 self.assertEqual(manifest["status"], "built" if change == "none" else "failed")
                 self.assertFalse(manifest["deployed"])
 
+    def test_site_release_uses_real_compose_and_rejects_configuration_drift(self):
+        with patch.object(sys, "path", [str(ROOT / "tools/ci"), *sys.path]):
+            import production_release as runner
+
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        root = Path(tmp)
+        backend = root / "backend"
+        certs = backend / "services/mqtt-bridge/certs"
+        certs.mkdir(parents=True)
+        for name in ("server.crt", "server.key", "ca.crt"):
+            (certs / name).write_bytes(secrets.token_bytes(32))
+        for _, context, filename in runner.images.BUILDS:
+            target = root / context / filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.touch()
+        file = backend / "docker-compose.prod.yml"
+        file.write_bytes((ROOT / "backend/docker-compose.prod.yml").read_bytes())
+        env = {"COMPOSE_PROFILES": "", "PATH": os.environ["PATH"]}
+        for key in re.findall(r'\$\{([A-Z][A-Z0-9_]*):\?', file.read_text()):
+            env[key] = secrets.token_hex(32)
+            if key.endswith("_FILE"):
+                (root / key).write_text(env[key])
+                env[key] = str(root / key)
+
+        self.enterContext(patch.dict(os.environ, env, clear=True))
+        self.enterContext(patch.object(runner, "ROOT", root))
+        self.enterContext(patch.object(runner, "BACKEND", backend))
+        self.enterContext(patch.object(runner, "COMPOSE", [
+            "docker", "compose", "--env-file", os.devnull, "-f", str(file),
+        ]))
+        self.enterContext(patch.object(runner.images, "ROOT", root))
+        identity = {"commit": "rev", "working_tree_sha256": "src", "dirty": False,
+                    "runtime_files_sha256": {}}
+        self.enterContext(patch.object(runner.images, "source_identity", return_value=identity))
+        meta = {"Id": "sha256:" + "a" * 64, "RepoDigests": [], "Os": "linux", "Architecture": "amd64"}
+        self.enterContext(patch.object(runner.images, "image_metadata", return_value=meta))
+        site = runner.site_config()
+        self.assertEqual(len(site["services"]), 13)
+        args = SimpleNamespace(plan=False, export_images=False, tag="fixture",
+                               output=backend / ".releases/fixture")
+        with patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=1)) as docker:
+            self.assertEqual(runner.images.qualify(args, site=site), 0)
+            build = next(call.args[0] for call in docker.call_args_list if "build" in call.args[0])
+            self.assertIn("VITE_REVERB_HOST=" + env["PUBLIC_HOST"], build)
+        content = (args.output / "manifest.json").read_text()
+        self.assertNotIn(env["POSTGRES_PASSWORD"], content)
+        manifest = json.loads(content)
+        runner.apply(manifest, "verify")
+        with patch.dict(os.environ, COMPOSE_PROFILES="obs"):
+            self.assertIn("grafana", runner.site_config()["services"])
+            with self.assertRaises(ValueError):
+                runner.apply(manifest, "verify")
+        (certs / "ca.crt").write_bytes(secrets.token_bytes(32))
+        with self.assertRaises(ValueError):
+            runner.apply(manifest, "verify")
+
     def test_application_backup_sources_are_read_only_without_docker_socket(self):
         env = os.environ.copy()
         files = ['backend/docker-compose.dev.yml', 'backend/docker-compose.prod.yml']

@@ -2,7 +2,7 @@
 
 --plan needs only Git/Python. Real builds require a Docker-capable CI runner.
 The manifest binds image IDs to the actual working tree, including new sources.
-Frontend values are explicitly for qualification, never production credentials.
+Standalone invocations use qualification values. Only the local release runner supplies site inputs.
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ def image_metadata(ref: str) -> dict:
     return {key: data.get(key) for key in ("Id", "RepoDigests", "Architecture", "Os")}
 
 
-def qualify(args: argparse.Namespace) -> int:
+def qualify(args: argparse.Namespace, *, site: dict | None = None) -> int:
     identity = source_identity()
     tag = (
         args.tag
@@ -135,18 +135,26 @@ def qualify(args: argparse.Namespace) -> int:
         }
         for name, context, dockerfile in BUILDS
     ]
+    infra = dict(INFRA)
+    if site:
+        if identity["dirty"]:
+            raise ValueError("Production preparation requires a clean checkout")
+        if "grafana" in site["services"]:
+            infra["grafana"] = site["services"]["grafana"]["image"]
     manifest = {
         "format_version": 1,
-        "qualification_only": True,
+        "qualification_only": site is None,
         "source": identity,
-        "frontend_host": "qualification.invalid",
+        "frontend_host": site["frontend"]["VITE_REVERB_HOST"] if site else "qualification.invalid",
         "builds": builds,
-        "infra": INFRA,
+        "infra": infra,
         "status": "planned",
         "results": [],
         "pushed": False,
         "deployed": False,
     }
+    if site:
+        manifest["site_config_sha256"] = site["fingerprint"]
     for row in builds:
         if not (ROOT / row["context"] / row["dockerfile"]).is_file():
             raise ValueError("Missing production Dockerfile")
@@ -155,8 +163,10 @@ def qualify(args: argparse.Namespace) -> int:
         return 0
     if args.output is None:
         raise ValueError("--output is required for a real build")
-    output = args.output.absolute()
-    if any(output.is_relative_to(ROOT / folder) for folder in ("backend", "schemas")):
+    output = args.output.resolve()
+    if site and output.parent != ROOT / "backend/.releases":
+        raise ValueError("Site manifests must be in the local release directory")
+    if not site and any(output.is_relative_to(ROOT / folder) for folder in ("backend", "schemas")):
         raise ValueError(
             "Build logs and archives must be outside application build contexts"
         )
@@ -204,7 +214,7 @@ def qualify(args: argparse.Namespace) -> int:
                 str(ROOT / row["context"] / row["dockerfile"]),
             ]
             if row["service"] == "laravel":
-                for key, value in {
+                frontend = site["frontend"] if site else {
                     "VITE_REVERB_HOST": "qualification.invalid",
                     "VITE_WS_HOST": "qualification.invalid",
                     "VITE_REVERB_PORT": "443",
@@ -213,7 +223,8 @@ def qualify(args: argparse.Namespace) -> int:
                     "VITE_REVERB_SCHEME": "https",
                     "VITE_REVERB_APP_KEY": "qualification-public-key",
                     "VITE_PUSHER_APP_KEY": "qualification-public-key",
-                }.items():
+                }
+                for key, value in frontend.items():
                     command += ["--build-arg", key + "=" + value]
             else:
                 command += ["--build-arg", "INSTALL_DEV_DEPS=false"]
@@ -227,7 +238,7 @@ def qualify(args: argparse.Namespace) -> int:
                 }
             )
             save()
-        for name, ref in INFRA.items():
+        for name, ref in infra.items():
             execute(name, ["docker", "pull", ref])
             manifest["results"].append(
                 {"service": name, "image": ref, **image_metadata(ref)}
@@ -265,7 +276,7 @@ def qualify(args: argparse.Namespace) -> int:
         manifest["status"] = "built"
         save()
         print(
-            "Qualification images built; manifest written. No push or deployment performed."
+            "Images built and manifest written. No push or deployment performed."
         )
         return 0
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:

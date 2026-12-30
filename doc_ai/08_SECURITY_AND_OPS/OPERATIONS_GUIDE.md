@@ -76,7 +76,10 @@ docker compose -f backend/docker-compose.dev.yml exec -T laravel php artisan sch
 
 Развёртывание выполняется из выбранного и проверенного revision; build, миграции и health checks описаны в [FULL_STACK_DEPLOY_DOCKER.md](../04_BACKEND_CORE/FULL_STACK_DEPLOY_DOCKER.md).
 
-В production основной путь — `make prod-check`, `make prod-up`, `make prod-migrate`, затем проверка readiness и логов. Сохраняйте существующий `APP_KEY` и secrets; `prod-seed` — отдельная bootstrap-операция. Повторно генерировать ключ при обычном deploy/restore нельзя.
+Для production используйте [порядок выпуска H19](../04_BACKEND_CORE/FULL_STACK_DEPLOY_DOCKER.md#production).
+После `make prod-check` выполните `prod-prepare`, `prod-verify` и `prod-up` с одним
+`RELEASE`. Миграции входят в `prod-up`. Проверьте готовность и журналы.
+Сохраните существующий `APP_KEY` и секреты. Запуск `prod-seed` нужен только при инициализации.
 
 Перед рестартом AE3 проверьте active tasks/commands и владение lease. После рестарта проверяйте recovery/reconcile, а не отправляйте повторную физическую дозу из-за отсутствия прогресса UI. Точные инцидентные процедуры — [RUNBOOKS.md](RUNBOOKS.md).
 

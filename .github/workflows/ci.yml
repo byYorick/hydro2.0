@@ -732,10 +732,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           python3 tools/ci/test_compose_configs.py
+          T19_EVIDENCE_FILE="$RUNNER_TEMP/t19.json" python3 tools/ci/test_release_gate.py
           python3 tools/ci/test_backups.py
           python3 tools/ci/test_postgres_restore.py
           python3 tools/ci/test_full_restore.py
           python3 tools/ci/test_wal_archive.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t19-compose-rollback
+          path: ${{ runner.temp }}/t19.json
+          if-no-files-found: error
+          retention-days: 7
 
   required:
     name: CI required

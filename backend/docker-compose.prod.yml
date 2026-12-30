@@ -185,6 +185,7 @@ services:
           memory: 1G
     environment:
       - WEB_DOCUMENT_ROOT=/app/public
+      - HYDRO_RELEASE_REQUIRED=1
       - APP_ENV=production
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       - APP_DEBUG=false
@@ -262,7 +263,6 @@ services:
     volumes:
       # Production: образ из Dockerfile, без bind-mount исходников с хоста
       - laravel_storage:/app/storage
-      - laravel_bootstrap_cache:/app/bootstrap/cache
       # Canonical JSON Schemas (repo root) — JsonSchemaValidator + zones:validate-configs
       - ../schemas:/schemas:ro
       - backups_data:/backups
@@ -629,7 +629,6 @@ services:
 
 volumes:
   laravel_storage:
-  laravel_bootstrap_cache:
   postgres_data:
   redis_data:
   prometheus_data:

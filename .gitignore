@@ -77,3 +77,4 @@ mobile/app/android/local.properties
 .gradle/
 /backend/.mqtt-bundles/
 /backend/.prod-setup-*/
+/backend/.releases/

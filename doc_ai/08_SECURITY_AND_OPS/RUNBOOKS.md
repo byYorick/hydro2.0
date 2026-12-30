@@ -321,7 +321,7 @@ docker compose -f backend/docker-compose.dev.yml logs --tail=200 laravel | rg -i
 2. Поднять PostgreSQL выбранного окружения. В dev из корня: `docker compose -f backend/docker-compose.dev.yml up -d db`.
 3. Проверить dump и восстановление в отдельной БД по [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md). `postgres_restore.sh` использует host `pg_restore` и `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`; production DB без host-порта требует подготовленного сетевого доступа.
 4. Восстановить файлы Laravel, Compose/env и полный набор MQTT ACL/passwords/config/certificates. `full_restore.sh` не заменяет ручные шаги для Python/MQTT.
-5. Проверить схему, secrets и состояние оборудования, затем запускать runtime. Для production — deployment guide и `make prod-check` / `make prod-up` / `make prod-migrate`.
+5. Проверить схему, secrets и состояние оборудования, затем запускать runtime. Использовать [порядок выпуска H19](../04_BACKEND_CORE/FULL_STACK_DEPLOY_DOCKER.md#production).
 6. Дождаться `node_hello`, публикации NodeConfig и подтверждения `config_report`; lifecycle/binding — [NODE_LIFECYCLE_AND_PROVISIONING.md](../01_SYSTEM/NODE_LIFECYCLE_AND_PROVISIONING.md). Маршрута `/api/nodes/{id}/register` нет; device registration — `POST /api/nodes/register` с service auth, не восстановление секрета одним вызовом.
 
 ### 14.2. Потеря БД
@@ -488,7 +488,7 @@ Grafana и симулятор в этот набор не входят. В `sour
 нет. Проверочный frontend использует `qualification.invalid` и публичный test key:
 эти артефакты не являются готовой конфигурацией production. Для рабочего ввода нужны
 реальные `PUBLIC_HOST`, WS параметры и `REVERB_APP_KEY` из целевого окружения и
-повторная сборка по `backend/docker-compose.prod.yml`.
+локальная сборка через `make prod-prepare RELEASE=site-v2`.
 
 Для окончательного ввода требуются имя/адрес стенда, доступный deployment channel,
 действующий private env, inventory узлов и окно остановки автоматики. Они не
@@ -520,12 +520,16 @@ production `.env`, не менять `APP_KEY`, MQTT credentials или DB membe
    Индивидуальные login credentials назначаются отдельно; runtime получает
    `HL_PG_USER/PASS`, `AE_PG_USER/PASS`, `BRIDGE_PG_USER/PASS`,
    `AGGREGATOR_PG_USER/PASS`. Не использовать имя NOLOGIN role как PG_USER.
-5. Обновить согласованный набор образов, проверить HL/AE readiness и recovery,
+5. Проверить комплект через `make prod-verify RELEASE=site-v2`. В согласованное
+   окно выполнить `make prod-up RELEASE=site-v2` с автоматическими миграциями.
+   Проверить HL/AE readiness и recovery,
    отсутствие повторной mutating publication, статусы intent/task и приём данных.
    Возобновлять автоматическое управление физическими узлами только в пределах
    согласованной аппаратной приёмки. Тест E95 с software responder не заменяет её.
 6. При откате вернуть зафиксированные image/config references и согласованную пару
-   MQTT ACL/password bundle; сохранить task/command execution log. Не выполнять
+   MQTT ACL/password bundle. Сохранить task/command execution log. После возврата
+   точной ревизии запустить `make prod-rollback RELEASE=site-v1` и проверить
+   `backend/.releases/journal.jsonl`. При расхождении схемы запуск блокируется. Не выполнять
    `down -v`, schema reset или автоматический replay неизвестных команд как откат.
    Если требуется DB restore, использовать проверенный runbook восстановления и
    прежний APP_KEY; сначала учесть физический результат уже отправленных команд.

@@ -67,9 +67,12 @@ help:
 	@echo "Production (backend/docker-compose.prod.yml + backend/.env.prod):"
 	@echo "  prod-setup        - generate backend/.env.prod and MQTT passwords"
 	@echo "  prod-check        - validate prod env and docker compose config"
-	@echo "  prod-up           - start production stack (мониторинг включён, для Grafana COMPOSE_PROFILES=obs)"
+	@echo "  prod-prepare      - build local site images once (RELEASE=<name>)"
+	@echo "  prod-verify       - verify manifest and local images without starting services (RELEASE=<name>)"
+	@echo "  prod-up           - migrate, verify readiness and enable dispatch (RELEASE=<name>)"
+	@echo "  prod-rollback     - restart compatible previous release without DB downgrade (RELEASE=<name>)"
 	@echo "  prod-down         - stop production stack"
-	@echo "  prod-migrate      - run Laravel migrations in prod"
+	@echo "  prod-migrate      - stage migrations only, leave application stopped (RELEASE=<name>)"
 	@echo "  prod-seed         - seed base users (PROD_SEEDER_CLASS=$(PROD_SEEDER_CLASS))"
 	@echo "  prod-ps           - show prod service status"
 	@echo "  prod-logs         - stream prod logs (SERVICE=<name>, TAIL=200)"
@@ -93,17 +96,16 @@ prod-setup:
 prod-check:
 	@bash backend/scripts/check-prod-ready.sh
 
-.PHONY: prod-up
-prod-up: prod-check
-	@$(PROD_COMPOSE) up -d --build
+# Production deployments are serialized and preflighted inside the release runner.
+PROD_RELEASE_TARGETS := prod-prepare prod-verify prod-up prod-migrate prod-rollback
+.PHONY: $(PROD_RELEASE_TARGETS)
+$(PROD_RELEASE_TARGETS): export RELEASE := $(RELEASE)
+$(PROD_RELEASE_TARGETS):
+	@python3 tools/ci/production_release.py $(patsubst prod-%,%,$@) --release "$${RELEASE:?Set RELEASE to a local release name}"
 
 .PHONY: prod-down
 prod-down:
 	@$(PROD_COMPOSE) down
-
-.PHONY: prod-migrate
-prod-migrate:
-	@$(PROD_COMPOSE) exec -T laravel php artisan migrate --force
 
 .PHONY: prod-seed
 prod-seed:

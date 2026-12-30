@@ -14,7 +14,7 @@ make prod-setup PROD_SETUP_ARGS="--host your-server.example.com"
 Скрипт создаёт:
 
 - `backend/.env.prod` — пароли, токены, `APP_KEY`, домены
-- `backend/services/mqtt-bridge/passwords.txt` — MQTT-пользователи для Mosquitto
+- `backend/.mqtt-bundles/` — MQTT-пароли и ACL
 
 Перезапись существующего файла:
 
@@ -27,19 +27,24 @@ make prod-setup PROD_SETUP_ARGS="--force --host 192.168.1.50"
 ### 2. Проверить конфигурацию
 
 ```bash
+# Заполните HYDRO_SITE_ID, ALERTMANAGER_EXTERNAL_URL и ALERTMANAGER_EXTERNAL_TOKEN
 make prod-check
 ```
 
 ### 3. Запустить стек
 
 ```bash
-make prod-up
+make prod-prepare RELEASE=site-v1
+make prod-verify RELEASE=site-v1
+make prod-up RELEASE=site-v1
 ```
 
-Первый запуск после поднятия БД:
+Миграции входят в `prod-up`. Порядок подготовки, проверки и совместимого отката
+описан в [руководстве по выпуску](../../doc_ai/04_BACKEND_CORE/FULL_STACK_DEPLOY_DOCKER.md#production).
+
+Только для начальной настройки пользователей после первого запуска
 
 ```bash
-make prod-migrate
 make prod-seed    # StartUsersSeeder — базовые пользователи
 ```
 
