@@ -5,7 +5,7 @@
 const light_node_sensor_channel_t LIGHT_NODE_SENSOR_CHANNELS[] = {
     {
         .name = "light",
-        .metric = "LIGHT",
+        .metric = "LIGHT_INTENSITY",
         .unit = "lux",
         .poll_interval_ms = LIGHT_NODE_LIGHT_SENSOR_POLL_INTERVAL_MS,
         .precision = LIGHT_NODE_LIGHT_SENSOR_PRECISION

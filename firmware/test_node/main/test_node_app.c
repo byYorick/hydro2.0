@@ -1616,13 +1616,6 @@ static void stop_all_virtual_irrigation_paths(void) {
     s_virtual_state.solution_fill_started_at = 0;
 }
 
-static int64_t clean_fill_elapsed_ms(void) {
-    if (!s_virtual_state.clean_fill_stage_active || s_virtual_state.clean_fill_started_at <= 0) {
-        return 0;
-    }
-    return (get_timestamp_seconds() - s_virtual_state.clean_fill_started_at) * 1000LL;
-}
-
 static int64_t solution_fill_elapsed_ms(void) {
     if (!s_virtual_state.solution_fill_stage_active || s_virtual_state.solution_fill_started_at <= 0) {
         return 0;
