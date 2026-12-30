@@ -10,7 +10,6 @@ from .dependencies import snapshot
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
 
 import state
 from common.redis_queue import TelemetryQueueItem
@@ -32,6 +31,7 @@ from utils import (
 )
 
 from .anomaly_alerts import emit_telemetry_anomaly_alert
+from .measurement_time import measurement_time
 
 logger = logging.getLogger(__name__)
 
@@ -142,14 +142,22 @@ async def handle_telemetry(topic: str, payload: bytes, *, durable: bool = False)
         if not node_uid and validated_data.node_uid:
             node_uid = validated_data.node_uid
 
-        ts = await _normalize_device_timestamp(
-            raw_ts=validated_data.ts,
-            topic=topic,
-            gh_uid=gh_uid,
-            zone_uid=zone_uid,
-            node_uid=node_uid,
-            metric_type=validated_data.metric_type,
-        )
+        ts, info = measurement_time(validated_data.ts, utcnow())
+        reason = info["reason"]
+        if reason:
+            deps.logger.warning("Telemetry time is uncertain: reason=%s topic=%s", reason, topic)
+        alert_code = {
+            "future": "infra_telemetry_timestamp_skew",
+            "below_minimum": "infra_telemetry_invalid_timestamp",
+            "invalid": "infra_telemetry_timestamp_parse_failed",
+        }.get(reason)
+        if alert_code:
+            await emit_telemetry_anomaly_alert(
+                code=alert_code,
+                message="Telemetry timestamp cannot be used for control",
+                gh_uid=gh_uid, zone_uid=zone_uid, node_uid=node_uid, channel=None,
+                metric_type=validated_data.metric_type, details={"topic": topic, **info},
+            )
 
         metric_type = validated_data.metric_type
         if not metric_type:
@@ -166,7 +174,9 @@ async def handle_telemetry(topic: str, payload: bytes, *, durable: bool = False)
             return
 
         channel_name = validated_data.channel or channel
-        filtered_raw = _filter_raw_data(data)
+        filtered_raw = {**(_filter_raw_data(data) or {}), "_time": info}
+        if "ts" in filtered_raw:
+            filtered_raw["ts"] = info["raw_ts"]
 
         queue_item = TelemetryQueueItem(
             node_uid=node_uid or "",
@@ -225,208 +235,3 @@ async def handle_telemetry(topic: str, payload: bytes, *, durable: bool = False)
             )
     finally:
         clear_trace_id()
-
-
-async def _normalize_device_timestamp(
-    *,
-    raw_ts,
-    topic: str,
-    gh_uid,
-    zone_uid,
-    node_uid,
-    metric_type,
-):
-    """Normalise device-provided timestamp: сек/мс/ISO → UTC datetime.
-
-    При skew / below-min-valid шлём throttled anomaly alert и fallback на server time.
-    """
-    deps = _dependencies()
-    MIN_VALID_TIMESTAMP = 1_000_000_000
-    MAX_TIMESTAMP_DRIFT_SEC = 300
-    server_timestamp = time.time()
-    server_time = datetime.fromtimestamp(server_timestamp, timezone.utc)
-
-    if isinstance(raw_ts, str):
-        stripped_ts = raw_ts.strip()
-        try:
-            if stripped_ts.replace(".", "", 1).isdigit():
-                raw_ts = float(stripped_ts)
-        except Exception:
-            pass
-
-    ts = None
-    if raw_ts:
-        try:
-            if isinstance(raw_ts, (int, float)):
-                ts_value = float(raw_ts)
-                if ts_value > 1_000_000_000_000:
-                    ts_value = ts_value / 1000.0
-                if ts_value >= MIN_VALID_TIMESTAMP:
-                    drift = ts_value - server_timestamp
-                    if drift > MAX_TIMESTAMP_DRIFT_SEC:
-                        deps.logger.warning(
-                            "Timestamp from device is skewed (drift too large), using server time",
-                            extra={
-                                "device_ts": ts_value,
-                                "server_ts": server_timestamp,
-                                "drift_sec": drift,
-                                "max_drift_sec": MAX_TIMESTAMP_DRIFT_SEC,
-                                "topic": topic,
-                                "node_uid": node_uid,
-                                "zone_uid": zone_uid,
-                            },
-                        )
-                        await emit_telemetry_anomaly_alert(
-                            code="infra_telemetry_timestamp_skew",
-                            message="Telemetry timestamp is too far in the future, fallback to server time",
-                            gh_uid=gh_uid,
-                            zone_uid=zone_uid,
-                            node_uid=node_uid,
-                            channel=None,
-                            metric_type=metric_type,
-                            details={
-                                "device_ts": ts_value,
-                                "server_ts": server_timestamp,
-                                "drift_sec": drift,
-                                "max_drift_sec": MAX_TIMESTAMP_DRIFT_SEC,
-                                "topic": topic,
-                            },
-                        )
-                        ts = server_time
-                    else:
-                        if drift < -MAX_TIMESTAMP_DRIFT_SEC:
-                            deps.logger.warning(
-                                "Timestamp from device is older than expected, preserving for freshness checks",
-                                extra={
-                                    "device_ts": ts_value,
-                                    "server_ts": server_timestamp,
-                                    "drift_sec": drift,
-                                    "max_drift_sec": MAX_TIMESTAMP_DRIFT_SEC,
-                                    "topic": topic,
-                                    "node_uid": node_uid,
-                                    "zone_uid": zone_uid,
-                                },
-                            )
-                        ts = datetime.fromtimestamp(ts_value)
-                else:
-                    deps.logger.warning(
-                        "Invalid timestamp from firmware (likely uptime), using server time",
-                        extra={
-                            "ts": ts_value,
-                            "topic": topic,
-                            "node_uid": node_uid,
-                            "zone_uid": zone_uid,
-                        },
-                    )
-                    await emit_telemetry_anomaly_alert(
-                        code="infra_telemetry_invalid_timestamp",
-                        message="Telemetry timestamp from device is invalid, fallback to server time",
-                        gh_uid=gh_uid,
-                        zone_uid=zone_uid,
-                        node_uid=node_uid,
-                        channel=None,
-                        metric_type=metric_type,
-                        details={
-                            "device_ts": ts_value,
-                            "topic": topic,
-                            "reason": "numeric_timestamp_below_min_valid",
-                        },
-                    )
-            elif isinstance(raw_ts, str):
-                ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
-                ts_timestamp = ts.timestamp()
-                if ts_timestamp < MIN_VALID_TIMESTAMP:
-                    deps.logger.warning(
-                        "Invalid timestamp from firmware (likely uptime), using server time",
-                        extra={
-                            "ts": ts_timestamp,
-                            "topic": topic,
-                            "node_uid": node_uid,
-                            "zone_uid": zone_uid,
-                        },
-                    )
-                    await emit_telemetry_anomaly_alert(
-                        code="infra_telemetry_invalid_timestamp",
-                        message="Telemetry timestamp from device is invalid, fallback to server time",
-                        gh_uid=gh_uid,
-                        zone_uid=zone_uid,
-                        node_uid=node_uid,
-                        channel=None,
-                        metric_type=metric_type,
-                        details={
-                            "device_ts": ts_timestamp,
-                            "topic": topic,
-                            "reason": "iso_timestamp_below_min_valid",
-                        },
-                    )
-                    ts = None
-                else:
-                    drift = ts_timestamp - server_timestamp
-                    if drift > MAX_TIMESTAMP_DRIFT_SEC:
-                        deps.logger.warning(
-                            "Timestamp from device is skewed (drift too large), using server time",
-                            extra={
-                                "device_ts": ts_timestamp,
-                                "server_ts": server_timestamp,
-                                "drift_sec": drift,
-                                "max_drift_sec": MAX_TIMESTAMP_DRIFT_SEC,
-                                "topic": topic,
-                                "node_uid": node_uid,
-                                "zone_uid": zone_uid,
-                            },
-                        )
-                        await emit_telemetry_anomaly_alert(
-                            code="infra_telemetry_timestamp_skew",
-                            message="Telemetry timestamp is too far in the future, fallback to server time",
-                            gh_uid=gh_uid,
-                            zone_uid=zone_uid,
-                            node_uid=node_uid,
-                            channel=None,
-                            metric_type=metric_type,
-                            details={
-                                "device_ts": ts_timestamp,
-                                "server_ts": server_timestamp,
-                                "drift_sec": drift,
-                                "max_drift_sec": MAX_TIMESTAMP_DRIFT_SEC,
-                                "topic": topic,
-                            },
-                        )
-                        ts = None
-                    elif drift < -MAX_TIMESTAMP_DRIFT_SEC:
-                        deps.logger.warning(
-                            "Timestamp from device is older than expected (string), preserving for freshness checks",
-                            extra={
-                                "device_ts": ts_timestamp,
-                                "server_ts": server_timestamp,
-                                "drift_sec": drift,
-                                "max_drift_sec": MAX_TIMESTAMP_DRIFT_SEC,
-                                "topic": topic,
-                                "node_uid": node_uid,
-                                "zone_uid": zone_uid,
-                            },
-                        )
-        except Exception as e:
-            deps.logger.warning(
-                "Failed to parse timestamp, using server time",
-                extra={
-                    "ts": raw_ts,
-                    "error": str(e),
-                    "topic": topic,
-                    "node_uid": node_uid,
-                    "zone_uid": zone_uid,
-                },
-            )
-            await emit_telemetry_anomaly_alert(
-                code="infra_telemetry_timestamp_parse_failed",
-                message="Failed to parse telemetry timestamp, fallback to server time",
-                gh_uid=gh_uid,
-                zone_uid=zone_uid,
-                node_uid=node_uid,
-                channel=None,
-                metric_type=metric_type,
-                details={"topic": topic, "raw_ts": raw_ts, "error": str(e)},
-            )
-
-    if ts is None:
-        ts = server_time
-    return ts

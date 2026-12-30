@@ -1,6 +1,5 @@
 import json
 import logging
-from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -10,6 +9,7 @@ from metrics import INGEST_RATE_LIMITED, INGEST_REQUESTS, TELEMETRY_DROPPED
 from models import TelemetryPayloadModel, TelemetrySampleModel
 from common.redis_queue import TelemetryQueueItem
 from telemetry.ingress import push_with_retry
+from telemetry.measurement_time import measurement_time
 import state
 from utils import MAX_PAYLOAD_SIZE, _filter_raw_data
 from common.utils.time import utcnow
@@ -139,7 +139,7 @@ async def ingest_telemetry(request: Request):
 
     samples = []
     dropped_count = 0
-    MIN_VALID_TIMESTAMP = 1_000_000_000
+    received_at = utcnow()
 
     for idx, sample_data in enumerate(samples_data):
         if not isinstance(sample_data, dict):
@@ -177,59 +177,16 @@ async def ingest_telemetry(request: Request):
             dropped_count += 1
             continue
 
-        ts = None
-        if validated_data.ts:
-            try:
-                if isinstance(validated_data.ts, (int, float)):
-                    ts_value = float(validated_data.ts)
-                    if ts_value >= MIN_VALID_TIMESTAMP:
-                        ts = datetime.fromtimestamp(ts_value)
-                    else:
-                        logger.warning(
-                            "Invalid timestamp in HTTP ingest (likely uptime), using server time",
-                            extra={
-                                "ts": ts_value,
-                                "node_uid": validated_data.node_uid,
-                                "zone_uid": validated_data.zone_uid,
-                                "sample_index": idx,
-                            },
-                        )
-                elif isinstance(validated_data.ts, str):
-                    ts = datetime.fromisoformat(validated_data.ts.replace("Z", "+00:00"))
-                    ts_timestamp = ts.timestamp()
-                    if ts_timestamp < MIN_VALID_TIMESTAMP:
-                        logger.warning(
-                            "Invalid timestamp in HTTP ingest (likely uptime), using server time",
-                            extra={
-                                "ts": ts_timestamp,
-                                "node_uid": validated_data.node_uid,
-                                "zone_uid": validated_data.zone_uid,
-                                "sample_index": idx,
-                            },
-                        )
-                        ts = None
-            except Exception as e:
-                logger.warning(
-                    "Failed to parse timestamp in HTTP ingest, using server time",
-                    extra={
-                        "ts": validated_data.ts,
-                        "error": str(e),
-                        "node_uid": validated_data.node_uid,
-                        "zone_uid": validated_data.zone_uid,
-                        "sample_index": idx,
-                    },
-                )
-
-        if ts is None:
-            ts = utcnow()
-
+        ts, info = measurement_time(validated_data.ts, received_at)
         zone_uid = validated_data.zone_uid
         zone_id = validated_data.zone_id
         node_uid = validated_data.node_uid or ""
         gh_uid = validated_data.gh_uid
         channel = validated_data.channel
 
-        filtered_raw = _filter_raw_data(sample_data)
+        filtered_raw = {**(_filter_raw_data(sample_data) or {}), "_time": info}
+        if "ts" in filtered_raw:
+            filtered_raw["ts"] = info["raw_ts"]
 
         sample = TelemetrySampleModel(
             node_uid=node_uid,
@@ -240,6 +197,7 @@ async def ingest_telemetry(request: Request):
             value=validated_data.value,
             ts=ts,
             raw=filtered_raw,
+            stub=bool(validated_data.stub),
             channel=channel,
         )
         samples.append(sample)

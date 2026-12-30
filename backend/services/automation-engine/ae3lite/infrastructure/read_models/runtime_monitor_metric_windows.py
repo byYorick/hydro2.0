@@ -8,7 +8,6 @@ from typing import Any, Awaitable, Callable, Mapping, Optional
 
 from ae3lite.domain.services.irrigation_soil_observation import soil_percentage_unit
 from ae3lite.domain.services.metric_window_validator import (
-    is_stub_telemetry,
     sensor_value_in_bounds,
     usable_decision_quality,
 )
@@ -38,7 +37,7 @@ class RuntimeMonitorMetricWindows:
             value = None
         sample_ts = row.get("sample_ts")
         age_sec = self._ports.age_sec(sample_ts)
-        if is_stub_telemetry(quality=row.get("last_quality")):
+        if not usable_decision_quality(quality=row.get("last_quality")):
             return {"has_value": False, "is_stale": True, "value": None}
         is_stale = bool(value is not None and ((age_sec or 0.0) > max(0, int(telemetry_max_age_sec))))
         return {
@@ -72,7 +71,7 @@ class RuntimeMonitorMetricWindows:
                 "samples": (),
                 "latest_sample_ts": None,
             }
-        if is_stub_telemetry(quality=sensor_row.get("last_quality")):
+        if not usable_decision_quality(quality=sensor_row.get("last_quality")):
             return {
                 "has_sensor": True,
                 "has_samples": False,
@@ -94,7 +93,7 @@ class RuntimeMonitorMetricWindows:
                     FROM telemetry_samples
                     WHERE sensor_id = $1
                       AND ts >= $2
-                      AND COALESCE(quality, 'GOOD') <> 'STUB'
+                      AND COALESCE(quality, 'GOOD') = 'GOOD'
                       AND COALESCE(metadata->>'stub', 'false') NOT IN ('true', '1')
                     ORDER BY ts DESC, id DESC
                     LIMIT $3
@@ -115,11 +114,11 @@ class RuntimeMonitorMetricWindows:
             except (TypeError, ValueError):
                 value = None
             ts = row.get("ts")
-            latest_sample_ts = ts if ts is not None else latest_sample_ts
-            if is_stub_telemetry(quality=row.get("quality"), metadata=row.get("metadata")):
+            if not usable_decision_quality(quality=row.get("quality"), metadata=row.get("metadata")):
                 continue
             if value is None:
                 continue
+            latest_sample_ts = ts if ts is not None else latest_sample_ts
             samples.append({"ts": ts, "value": value})
 
         if latest_sample_ts is None:

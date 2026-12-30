@@ -38,24 +38,29 @@ class RuntimePersistencePorts:
     timedelta: Callable[..., Any]
 
 
+def _metadata(sample) -> dict:
+    metadata = {"metric_type": sample.metric_type}
+    if sample.channel:
+        metadata["channel"] = sample.channel
+    if sample.node_uid:
+        metadata["node_uid"] = sample.node_uid
+    if getattr(sample, "stub", False):
+        metadata["stub"] = True
+    raw = dict(sample.raw or {})
+    if "_time" in raw:
+        metadata["time"] = raw.pop("_time")
+    if raw:
+        metadata["raw"] = raw
+    return metadata
+
+
 class RuntimePersistence:
     def __init__(self, ports: RuntimePersistencePorts) -> None:
         self._ports = ports
 
     async def insert_telemetry_sample_item(self, item: dict, result: TelemetryBatchResult) -> bool:
         sample = item["sample"]
-        metadata = {
-            "metric_type": sample.metric_type,
-            "channel": sample.channel,
-            "node_uid": sample.node_uid,
-        }
-        if sample.raw is not None:
-            metadata["raw"] = sample.raw
-        if metadata and not metadata.get("channel"):
-            metadata.pop("channel", None)
-        if metadata and not metadata.get("node_uid"):
-            metadata.pop("node_uid", None)
-
+        metadata = _metadata(sample)
         entry = item.get("entry")
         try:
             await self._ports.execute(
@@ -69,7 +74,7 @@ class RuntimePersistence:
                   AND s.zone_id = $3
                 RETURNING sensor_id, ts, value, quality)
                 INSERT INTO telemetry_last (sensor_id, last_value, last_ts, last_quality, updated_at)
-                SELECT sensor_id, value, ts, quality, NOW() FROM written
+                SELECT sensor_id, value, ts, quality, NOW() FROM written WHERE quality = 'GOOD'
                 ON CONFLICT (sensor_id) DO UPDATE SET
                     last_value=EXCLUDED.last_value, last_ts=EXCLUDED.last_ts,
                     last_quality=EXCLUDED.last_quality, updated_at=EXCLUDED.updated_at
@@ -79,8 +84,8 @@ class RuntimePersistence:
                 self._ports.normalize_ts_for_db(sample.ts),
                 int(item["zone_id"]) if item["zone_id"] is not None else None,
                 sample.value,
-                "GOOD",
-                metadata or None,
+                self._ports.persist_quality_for_sample(sample),
+                metadata,
             )
             return True
         except Exception as e:
@@ -179,10 +184,12 @@ class RuntimePersistence:
         for item in items:
             sample = item["sample"]
             sensor_id = int(item["sensor_id"])
+            sample_quality = self._ports.persist_quality_for_sample(sample)
+            if sample_quality != "GOOD":
+                continue
             sample_ts = self._ports.normalize_ts_for_db(sample.ts)
             existing_ts = telemetry_last_updates.get(sensor_id, {}).get("ts")
             if existing_ts is None or sample_ts > existing_ts:
-                sample_quality = self._ports.persist_quality_for_sample(sample)
                 telemetry_last_updates[sensor_id] = {
                     "value": sample.value,
                     "ts": sample_ts,
@@ -319,8 +326,6 @@ class RuntimePersistence:
         return written_items
 
     async def persist_batch_samples(self, *, resolved_with_sensor: Any, result: TelemetryBatchResult) -> Any:
-        telemetry_last_updates = self._ports.build_telemetry_last_updates(resolved_with_sensor)
-
         tracked_ids = self._ports.tracked_entry_ids(result)
         writable_items = [item for item in resolved_with_sensor if self._ports.item_is_writable(item, tracked_ids)]
 
@@ -334,25 +339,12 @@ class RuntimePersistence:
         metadata_values: list[dict | None] = []
         for item in writable_items:
             sample = item["sample"]
-            metadata = {
-                "metric_type": sample.metric_type,
-                "channel": sample.channel,
-                "node_uid": sample.node_uid,
-            }
-            if bool(getattr(sample, "stub", False)):
-                metadata["stub"] = True
-            if sample.raw is not None:
-                metadata["raw"] = sample.raw
-            if metadata and not metadata.get("channel"):
-                metadata.pop("channel", None)
-            if metadata and not metadata.get("node_uid"):
-                metadata.pop("node_uid", None)
             sensor_ids.append(int(item["sensor_id"]))
             sample_ts_values.append(self._ports.normalize_ts_for_db(sample.ts))
             zone_ids.append(int(item["zone_id"]) if item["zone_id"] is not None else None)
             sample_values.append(sample.value)
             qualities.append(self._ports.persist_quality_for_sample(sample))
-            metadata_values.append(metadata or None)
+            metadata_values.append(_metadata(sample))
 
         if sensor_ids:
             query = """
@@ -385,7 +377,7 @@ class RuntimePersistence:
                 ), projected AS (
                     INSERT INTO telemetry_last (sensor_id, last_value, last_ts, last_quality, updated_at)
                     SELECT DISTINCT ON (sensor_id) sensor_id, value, ts, quality, NOW()
-                    FROM written ORDER BY sensor_id, ts DESC
+                    FROM written WHERE quality = 'GOOD' ORDER BY sensor_id, ts DESC
                     ON CONFLICT (sensor_id) DO UPDATE SET
                         last_value=EXCLUDED.last_value, last_ts=EXCLUDED.last_ts,
                         last_quality=EXCLUDED.last_quality, updated_at=EXCLUDED.updated_at
@@ -469,15 +461,9 @@ class RuntimePersistence:
                         processed_count += 1
 
         if written_items:
-            written_sensor_ids = {int(item["sensor_id"]) for item in written_items}
-            last_updates_for_written = {
-                sensor_id: update_data
-                for sensor_id, update_data in telemetry_last_updates.items()
-                if sensor_id in written_sensor_ids
-            }
             await self._ports.upsert_telemetry_last_batch(
-                last_updates_for_written,
-                resolved_with_sensor,
+                self._ports.build_telemetry_last_updates(written_items),
+                written_items,
                 result,
                 samples_committed=True,
             )

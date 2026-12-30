@@ -48,6 +48,13 @@ class RuntimeQueueConsumer:
         samples: List[TelemetrySampleModel] = []
         for entry in entries:
             item = entry.item
+            raw = dict(item.raw or {})
+            if "_time" not in raw or item.ts is None:
+                # A pre-upgrade queue item may already have a substituted ts.
+                raw["_time"] = {
+                    "raw_ts": raw.get("ts"), "measured_at": None, "received_at": None,
+                    "quality": "UNCERTAIN", "reason": "legacy_queue", "replaced": None,
+                }
             samples.append(
                 TelemetrySampleModel(
                     node_uid=item.node_uid,
@@ -57,7 +64,7 @@ class RuntimeQueueConsumer:
                     metric_type=item.metric_type,
                     value=item.value,
                     ts=item.ts,
-                    raw=item.raw,
+                    raw=raw,
                     channel=item.channel,
                     stub=bool(getattr(item, "stub", False)),
                 )

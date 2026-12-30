@@ -7,6 +7,7 @@ from typing import Any, Callable, Optional, Set
 import asyncpg
 
 from common.redis_queue import QueueEntry
+from telemetry.measurement_time import decision_quality
 from telemetry.runtime_records import TelemetryBatchResult
 
 
@@ -55,10 +56,7 @@ class RuntimeOutcomes:
         return sqlstate in {"08000", "08003", "08006", "08001", "08004", "57P01", "57P02", "57P03"}
 
     def persist_quality_for_sample(self, sample: Any) -> str:
-        """Map in-memory STUB marker to DB-allowed quality; stub stays in metadata."""
-        if bool(getattr(sample, "stub", False)):
-            return "UNCERTAIN"
-        return "GOOD"
+        return decision_quality(sample)
 
     def should_emit_warning(self, key: tuple[str, str, str, str], now_ts: Optional[float]) -> bool:
         now = now_ts if now_ts is not None else time.time()

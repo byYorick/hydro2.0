@@ -846,3 +846,12 @@ HTTP 200 с сообщением Command response target mismatch, сохран�
 сохранение сессии MQTT и отсутствие других потребителей с тем же client_id.
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.
+
+### H14 · Телеметрия MQTT и HTTP
+
+Оба входа используют общую проверку времени до постановки в Redis. Формат
+пакета устройства прежний. Внутреннее поле raw._time формирует HL, оно
+переносится в metadata.time при записи. Условия качества и подстановки
+времени приведены в DATA_MODEL_REFERENCE.md, раздел H14.
+
+Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.

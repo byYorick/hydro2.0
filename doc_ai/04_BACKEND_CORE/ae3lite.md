@@ -1542,3 +1542,14 @@ bindings are reconciled even when the desired global state has not changed.
 No schema, task type or ingress changes.
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0
+
+### H14 · Отбор времени для управляющих окон
+
+Одиночные окна pH/EC применяют тот же фильтр качества, что и групповые.
+Учитываются только GOOD без заглушек. Если среди них есть точка из
+будущего с опережением более 2 секунд, проверка времени отклоняет окно. Историческое NULL качества сохраняет прежнюю
+семантику GOOD. Последнее значение с явным UNCERTAIN или BAD непригодно.
+Подстановка времени при приёме HL описана в DATA_MODEL_REFERENCE.md.
+Проверки числа точек, стабильности, свежести и покрытия окна обязательны.
+
+Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.

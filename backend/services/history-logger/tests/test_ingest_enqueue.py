@@ -57,3 +57,21 @@ def test_ingest_http_queue_failure_returns_503(client):
         response = client.post("/ingest/telemetry", json=payload)
 
     assert response.status_code == 503
+
+
+def test_http_time_quality_is_server_owned(client):
+    from datetime import datetime, timezone
+
+    now = int(datetime.now(timezone.utc).timestamp())
+    base = {"metric_type": "PH", "node_uid": "nd-ph", "value": 6, "_time": {"quality": "GOOD"}}
+    payload = {"samples": [dict(base, ts=ts) for ts in (None, 123, "invalid", now+900, now-7200, now*1000)]}
+    with patch("ingest_routes._enqueue_http_samples", new_callable=AsyncMock) as enqueue:
+        enqueue.return_value = (6, 0)
+        response = client.post("/ingest/telemetry", json=payload)
+    assert response.status_code == 202
+    samples = enqueue.await_args.args[0]
+    info = [sample.raw["_time"] for sample in samples]
+    assert [t["reason"] for t in info] == ["missing", "below_minimum", "invalid", "future", "delayed", None]
+    assert [t["quality"] for t in info] == ["UNCERTAIN"] * 5 + ["GOOD"]
+    assert samples[-2].ts.timestamp() == now - 7200
+    assert samples[-1].ts.timestamp() == now

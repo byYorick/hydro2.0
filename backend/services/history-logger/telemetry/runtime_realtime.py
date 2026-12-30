@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 import httpx
 
+from telemetry.measurement_time import decision_quality
 from telemetry.runtime_records import TelemetryBatchResult
 
 
@@ -261,6 +262,7 @@ class RuntimeRealtime:
                 item
                 for item in group_items
                 if id(item) in written_item_ids and self._ports.item_is_writable(item, tracked_ids)
+                and decision_quality(item["sample"]) == "GOOD"
             ]
             if not writable_group_items:
                 continue
