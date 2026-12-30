@@ -1,10 +1,8 @@
-# TELEMETRY_PIPELINE.md
-# Полная спецификация телеметрического конвейера (Pipeline)
+# Путь телеметрии от ESP32 до интерфейса
 
-Документ описывает путь телеметрии от узла ESP32 до UI/Android.
-
-
-**Дата обновления:** 2026-08-24
+Это обзорное руководство по приёму, хранению и чтению измерений.
+Формат сообщений определяет [спецификация MQTT](../03_TRANSPORT_MQTT/MQTT_SPEC_FULL.md),
+структуру таблиц описывает [справочник модели данных](DATA_MODEL_REFERENCE.md).
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0.
 Breaking-change: обратная совместимость со старыми форматами и алиасами не поддерживается.
@@ -14,10 +12,10 @@ Breaking-change: обратная совместимость со старыми
 ## 1. Цепочка телеметрии
 
 ```text
-ESP32 → MQTT → Python Router → PostgreSQL → Laravel API/Inertia → Vue/Android → Пользователь
+ESP32 → MQTT → history-logger → PostgreSQL → Laravel → Vue/Android
 ```
 
-Узлы **никогда** не пишут напрямую в БД или Backend — только в MQTT.
+Узел публикует измерение в MQTT. Записью исходных измерений в PostgreSQL занимается `history-logger`.
 
 ---
 
@@ -25,7 +23,7 @@ ESP32 → MQTT → Python Router → PostgreSQL → Laravel API/Inertia → Vue/
 
 Формат топика: `hydro/{gh}/{zone}/{node}/{channel}/telemetry`.
 
-Payload (пример):
+Пример сообщения датчика температуры по [схеме телеметрии](../../firmware/schemas/telemetry.schema.json).
 
 ```json
 {
@@ -45,56 +43,45 @@ Payload (пример):
 - `raw` (integer) — сырое значение сенсора
 - `stub` (boolean) — флаг симулированного значения
 - `stable` (boolean) — флаг стабильности значения
-- `flow_active` (boolean) — доменный флаг активности потока для gating коррекции
+- `flow_active` (boolean) — признак потока через датчик pH или EC
 - `corrections_allowed` (boolean) — доменный флаг разрешения коррекций
 
-> **Важно:** Формат соответствует эталону node-sim. Поля `node_id` и `channel` не включаются в JSON, так как они уже есть в топике.
+Узел и канал определяются по топику. В JSON их дублировать не нужно.
+Различия между строгой схемой и тем, что принимает `history-logger`, разобраны
+в [разделе 3.2.1 спецификации MQTT](../03_TRANSPORT_MQTT/MQTT_SPEC_FULL.md).
 
 Частота публикаций настраивается (обычно 1–15 секунд).
 
 ---
 
-## 3. MQTT Broker
+## 3. Подписки MQTT
 
-- Используется единый брокер MQTT (Mosquitto/EMQX и т.п.).
-- `history-logger` (и связанные Python-подписчики) используют **точечные** wildcard-подписки
-  по канону `../03_TRANSPORT_MQTT/MQTT_SPEC_FULL.md`, **без** широкого `hydro/#`:
-  - `hydro/+/+/+/+/{telemetry|command_response|event}`
-  - `hydro/+/+/+/{status|lwt|config_report|heartbeat|diagnostics|error|node_hello}`
-  - `storage_state/event` входит в channel-level pattern `hydro/+/+/+/+/event`; отдельной подписки на него нет.
-  - системные `hydro/node_hello` и `hydro/time/request` (обработка time sync на стороне backend).
+[history-logger](../../backend/services/history-logger/app.py) подписывается на отдельные
+топики. Например, для телеметрии используется `hydro/+/+/+/+/telemetry`.
+События канала, включая `storage_state/event`, поступают через `hydro/+/+/+/+/event`.
+Полный перечень подписок приведён в [спецификации MQTT](../03_TRANSPORT_MQTT/MQTT_SPEC_FULL.md).
 
 ---
 
-## 4. Python Router → PostgreSQL
+## 4. Как history-logger записывает измерения в PostgreSQL
 
-Python-сервис:
+1. [Обработчик телеметрии](../../backend/services/history-logger/telemetry/ingress.py)
+   проверяет сообщение, нормализует время и помещает измерение в очередь Redis.
+2. При обработке очереди сервис определяет зону и узел, затем
+   [находит датчик](../../backend/services/history-logger/telemetry/runtime_sensor_resolution.py)
+   по зоне, узлу, типу метрики и каналу.
+3. [Модуль записи](../../backend/services/history-logger/telemetry/runtime_persistence.py)
+   сохраняет измерение в `telemetry_samples`. В `telemetry_last` хранится последнее
+   значение для каждого `sensor_id`. Новое измерение заменяет его только при более поздней метке времени.
 
-1. Принимает сообщение из MQTT.
-2. Валидирует структуру JSON (формат, диапазоны).
-3. Резолвит `sensor_id` через таблицу `sensors` (по `zone_id`, `node_id`, `metric_type`, `channel`, `scope`).
-4. Преобразует во внутреннюю структуру (sensor_id, ts, value, quality, metadata, zone_id/cycle_id).
-5. Записывает:
-
- - в таблицу `telemetry_samples` — полная история;
- - в таблицу `telemetry_last` — последнее значение по `sensor_id`.
-
-Пример записи в `telemetry_samples` (логика, не SQL):
-
-- `id`
-- `sensor_id`
-- `ts`
-- `zone_id` (optional)
-- `cycle_id` (optional)
-- `value`
-- `quality`
-- `metadata`
+Например, если после измерения pH за 12:05 пришло показание за 12:03, оно попадает
+в историю, а в `telemetry_last` остаётся значение за 12:05.
 
 ---
 
 ## 5. Laravel → UI/Android
 
-Backend предоставляет API:
+Laravel предоставляет [маршруты чтения телеметрии](../../backend/laravel/routes/api.php) для интерфейса и мобильного приложения.
 
 - `/api/zones/{id}/telemetry/last` — последние значения;
 - `/api/zones/{id}/telemetry/history` — историю по метрикам;
@@ -104,24 +91,20 @@ Backend предоставляет API:
 
 ---
 
-## 6. Retention и архивирование
+## 6. Сроки хранения и агрегация
 
-Политика хранения задаётся в `DATA_RETENTION_POLICY.md` (отдельный документ).
+Сроки хранения определяет [политика хранения данных](DATA_RETENTION_POLICY.md).
+Исходные измерения записывает `history-logger`. Сводные значения в `telemetry_agg_1m`,
+`telemetry_agg_1h` и `telemetry_daily` регулярно обновляет
+[telemetry-aggregator](../../backend/services/telemetry-aggregator/main.py)
+с помощью `ON CONFLICT DO UPDATE`.
 
-В общем виде:
-
-- последние N дней/месяцев — в основной БД;
-- старые данные могут архивироваться/агрегироваться.
-
-### 6.1. Агрегация: один непрерывный writer
-
-Непрерывный writer агрегатов (`telemetry_agg_1m` / `telemetry_agg_1h` / `telemetry_daily`) — Python `telemetry-aggregator` (default compose, `ON CONFLICT DO UPDATE`).
-
-Laravel `telemetry:aggregate` **не** крутится в Schedule. Команда жива для seed/backfill (`TelemetrySeeder`, ручной `--from/--to`) и пишет `ON CONFLICT DO NOTHING`.
-
-Laravel `telemetry:cleanup-raw` остаётся в Schedule (ежедневно 02:00) — это retention raw samples (`TELEMETRY_RETENTION_DAYS`, дефолт 30), не второй aggregator.
-
-Не описывать Laravel и Python как одинаковых прод-агрегаторов: в проде пишет Python; artisan — backfill.
+В [расписании Laravel](../../backend/laravel/routes/console.php) на 02:00 назначена
+ежедневная очистка исходных измерений `telemetry:cleanup-raw`. Срок задаётся
+через `TELEMETRY_RETENTION_DAYS`, по умолчанию 30 дней.
+Команда `telemetry:aggregate` используется для начального заполнения и восстановления
+пропусков вручную. Она пропускает существующие записи (`ON CONFLICT DO NOTHING`)
+и не запускается по расписанию.
 
 ---
 
