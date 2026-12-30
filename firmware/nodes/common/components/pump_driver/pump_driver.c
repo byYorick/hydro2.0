@@ -71,7 +71,7 @@ typedef struct {
     bool initialized;
     pump_channel_stats_t stats;
     bool last_command_success;
-    bool stop_requested;  // Флаг для неблокирующей остановки из таймера
+    volatile bool stop_requested;  // Флаг для неблокирующей остановки из таймера и E-STOP
 } pump_channel_t;
 
 static pump_channel_t s_channels[PUMP_DRIVER_MAX_CHANNELS] = {0};
@@ -724,8 +724,13 @@ esp_err_t pump_driver_force_deenergize(void) {
         }
     }
 
-    if (s_mutex == NULL || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(50)) != pdTRUE) {
+    if (s_mutex == NULL || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(200)) != pdTRUE) {
         ESP_LOGW(TAG, "force_deenergize: mutex busy, outputs forced OFF, driver state sync deferred");
+        for (size_t i = 0; i < s_channel_count; i++) {
+            if (s_channels[i].initialized) {
+                s_channels[i].stop_requested = true;
+            }
+        }
         return ESP_ERR_TIMEOUT;
     }
 
@@ -738,27 +743,7 @@ esp_err_t pump_driver_force_deenergize(void) {
 
 esp_err_t pump_driver_emergency_stop(void) {
     ESP_LOGW(TAG, "EMERGENCY STOP - all pumps (including latched)");
-
-    if (!s_initialized) {
-        return ESP_OK;
-    }
-
-    if (xSemaphoreTake(s_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
-        ESP_LOGE(TAG, "Failed to take mutex");
-        return ESP_ERR_TIMEOUT;
-    }
-
-    for (size_t i = 0; i < s_channel_count; i++) {
-        if (!s_channels[i].initialized) {
-            continue;
-        }
-        if (s_channels[i].is_running || s_channels[i].current_state == PUMP_STATE_ON) {
-            pump_stop_internal_unlocked(&s_channels[i]);
-        }
-    }
-
-    xSemaphoreGive(s_mutex);
-    return ESP_OK;
+    return pump_driver_force_deenergize();
 }
 
 void pump_driver_append_active_channels_json(cJSON *pumps_arr) {
