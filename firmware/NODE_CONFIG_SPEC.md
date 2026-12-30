@@ -32,7 +32,7 @@
 - **Обязательные поля верхнего уровня:** `node_id`, `version`, `type`, `gh_uid`, `zone_uid`, `channels`, `wifi`, `mqtt`
 - **MQTT-публикация:** `config_report` на `hydro/{gh}/{zone}/{node}/config_report` после connect + time sync
 - **Lifecycle (server-push config):** см. `node_config_handler.c` — валидация → merge с предыдущими критичными секциями (wifi/mqtt/gh_uid/zone_uid/calibration) → `config_storage_save()` → `config_apply_*` → publish нового `config_report` как ACK
-- **HMAC config:** timestamp tolerance 60 с (см. `doc_ai/08_SECURITY_AND_OPS/SECURITY_ARCHITECTURE.md` §2.3.2; status: **planned** — verify-on-node ещё не реализован, см. локальный `node_command_handler.c` для command HMAC 10 с)
+- **HMAC config:** history-logger подписывает точные JSON-байты без поля `sig`. Прошивка проверяет HMAC этих байт. До первой успешно проверенной подписи unsigned конфиг принимается. После неё unsigned конфиг и `ts` меньше уже принятого отвергаются. Окно 60 секунд не используется.
 
 ## Связанные документы
 

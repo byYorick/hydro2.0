@@ -538,7 +538,7 @@ Laravel scheduler-dispatch → REST → Automation-Engine → REST → History-L
 - Калибровка pH — 2-3 точки (raw/value); EC — K-value + temperature compensation.
 - `fail_safe_guards` для `irrig` — **зеркало** значений из `zone.logic_profile`.
 - Узел обязан валидировать NodeConfig, применять локально и публиковать `config_report` как ACK.
-- HMAC подпись команд: timestamp не старше **10 секунд** (firmware `HMAC_TIMESTAMP_TOLERANCE_SEC=10` и HL `_MAX_COMMAND_TS_OFFSET_SEC=10`). HMAC подписи конфигов на ноде — целевое значение 60 секунд, но в актуальной прошивке config HMAC verify пока не реализован (Status: planned, см. `doc_ai/08_SECURITY_AND_OPS/SECURITY_ARCHITECTURE.md` §2.3.2).
+- HMAC подпись команд: timestamp не старше **10 секунд** (firmware `HMAC_TIMESTAMP_TOLERANCE_SEC=10` и HL `_MAX_COMMAND_TS_OFFSET_SEC=10`). Config HMAC реализован: history-logger подписывает точные JSON-байты без `sig`, прошивка проверяет их и отвергает откат `ts` (см. `doc_ai/08_SECURITY_AND_OPS/SECURITY_ARCHITECTURE.md` §2.3.2).
 
 ### Безопасность
 

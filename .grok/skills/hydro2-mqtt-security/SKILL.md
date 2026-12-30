@@ -4,7 +4,7 @@ description: "MQTT безопасность и топики Hydro 2.0: namespace
 metadata:
   type: domain
   lifecycle: active
-  version: "0.2.2"
+  version: "0.2.3"
 ---
 
 # hydro2-mqtt-security
@@ -18,7 +18,7 @@ metadata:
 
 ## HMAC: что канон, что planned
 - **Commands HMAC — канон (implemented):** `sig = HMAC_SHA256(node_secret, canonical_json(command_without_sig))`; обязательны `ts` и `sig`; skew **≤10s** (`HMAC_TIMESTAMP_TOLERANCE_SEC` / `_MAX_COMMAND_TS_OFFSET_SEC`). Подпись ставит **history-logger**. Firmware: `firmware/nodes/common/components/node_framework/node_command_handler.c`. См. `COMMAND_VALIDATION_ENGINE.md`, `MQTT_SPEC_FULL.md` §7.3, `SECURITY_ARCHITECTURE.md`.
-- **Config HMAC — planned / not implemented:** в `SECURITY_ARCHITECTURE.md` явно: verify в `node_config_handler.c` ещё нет; безопасность config-канала пока через ACL + закрытую сеть. Не утверждай, что config HMAC уже работает.
+- **Config HMAC — implemented:** history-logger подписывает точные JSON-байты NodeConfig без `sig`; прошивка проверяет HMAC этих байт в `node_config_handler.c`. До первой успешно проверенной подписи unsigned конфиг принимается. После неё unsigned конфиг и `ts` меньше уже принятого отвергаются. Latch `cfg_sig_req` ставится только после реальной проверки. См. `SECURITY_ARCHITECTURE.md` §2.3.2 и `NODE_CONFIG_SPEC.md`.
 
 ## node_secret
 Обязателен, длина ≥ 32. Хранится в NodeConfig. Не логировать и не публиковать в телеметрии.

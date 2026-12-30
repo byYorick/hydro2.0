@@ -104,11 +104,11 @@ ACL (`backend/services/mqtt-bridge/acl`):
  "node_id": "nd-001",
  "version": 3,
  "ts": 1737355500,
- "sig": "hmacsha256(node_secret, node_id|version|ts)"
+ "sig": "hmacsha256(node_secret, exact_json_bytes_without_sig)"
 }
 ```
 
-**Контракт:** Узлы ESP32 должны проверять подпись и timestamp (не старше 60 секунд).
+**Контракт:** узлы ESP32 проверяют HMAC точных JSON-байт без поля `sig`. Окно 60 секунд не используется; `ts` меньше уже принятого отвергается.
 
 **Status: implemented.** history-logger подписывает точные байты NodeConfig без поля `sig` (`json.dumps` с `separators=(",", ":")`, `sig` добавляется последним). Прошивка проверяет HMAC этих байт, а не строку `node_id|version|ts`, поэтому изменение channels, limits или mqtt ломает подпись. До первой принятой подписи unsigned конфиг ещё принимается: первичная выдача и узлы без секрета не блокируются. После первой принятой подписи unsigned конфиг отвергается. `ts` меньше уже принятого отвергается; равный `ts` допустим для повторной доставки. Окно 60 секунд не используется. Ротация секрета подписывается текущим секретом; новый секрет приходит в `node_secret_enc`. См. ADR-0007.
 
@@ -349,7 +349,7 @@ Target checks:
 1. MQTT закрыт для внешних сетей? 
 2. Узлы имеют уникальные node_secret? 
 3. Все команды подписаны HMAC с timestamp? 
-4. Config HMAC — **planned** (§2.3.2); verify в firmware ещё не реализован 
+4. Config HMAC реализован (§2.3.2): прошивка проверяет HMAC полного payload.
 5. OTA sha256/подпись — **planned** (§6.1); runtime не реализован 
 
 6. Laravel API защищён Sanctum? 
@@ -371,4 +371,4 @@ Target checks:
 
 ## Исправления аудита 2026-11-14
 
-Production MQTT требует индивидуальных username/password и явного ACL; см. [порядок миграции и ограничения проверки](AUDIT_FIXES_2026_11_14.md). Внутренний Laravel service middleware больше не принимает Sanctum по умолчанию. Config HMAC остаётся planned.
+Production MQTT требует индивидуальных username/password и явного ACL; см. [порядок миграции и ограничения проверки](AUDIT_FIXES_2026_11_14.md). Внутренний Laravel service middleware больше не принимает Sanctum по умолчанию. Config HMAC реализован: см. §2.3.2.

@@ -10,7 +10,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 |---|---|---|
 | F01 | Service middleware по умолчанию принимает только service token. Sanctum разрешён явно на двух смешанных маршрутах; внутренние mutation endpoints закрыты от пользовательских ролей | PHPUnit: viewer/operator/admin без service token отвергаются, положительные mutation tests используют service token; полный Laravel suite выполнен на PostgreSQL 16.14 / TimescaleDB 2.28.2 |
 | F02 | Production generation паролей не создаёт неиспользуемые python_service/automation_engine с известными fallback паролями | Production требует подготовленный mounted password file и не генерирует fallback. Новый offline bundle содержит только активные сервисы и узлы; существующий парк требует rollout |
-| F03 | Production требует явного per-user ACL; генератор ограничивает normal/pre-bind namespace конкретным node_uid/hardware_id. HL wrapping использует индивидуальные MQTT-пароли | Существующий парк устройств требует миграции username/password; Config HMAC не реализован и остаётся отдельным проектом |
+| F03 | Production требует явного per-user ACL; генератор ограничивает normal/pre-bind namespace конкретным node_uid/hardware_id. HL wrapping использует индивидуальные MQTT-пароли | Существующий парк устройств требует миграции username/password. На дату этого аудита Config HMAC ещё не был реализован; текущий runtime проверяет полный payload, см. SECURITY_ARCHITECTURE.md §2.3.2 |
 | F04 | Drain не переотправляет mutating команды; безопасные диагностические/off команды допускаются только до 60 секунд. Непригодные команды переходят INVALID/DRAIN_ABANDON | Неопределённый физический результат требует reconciliation/оператора. Новый cmd_id не делает повтор безопасным |
 | F05 | Общий advisory lock HTTP/drain. Перед mutating dispatch сохраняется внутренний маркер __hl_dispatch_started, повтор запрещён после сбоя и SEND_FAILED | Это at-most-once попытка на уровне application dispatch, а не гарантия exactly-once на устройстве. Транспортные повторы одного подписанного payload остаются |
 | F06 | last_ts обновляется только вперёд. Samples и last projection записываются атомарным SQL statement и в batch, и в fallback | Реальный PostgreSQL 16.2: older/equal/newer и откат sample при ошибке projection. Старый realtime update всё ещё может приходить вне порядка; UI должен учитывать timestamp |
@@ -39,7 +39,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 6. Создать защищённый JSON secret file `{"nd-ph-1":"<MQTT password of this node>"}` для всех узлов, включить read-доступ только для HL и оператора. Указать путь как `MQTT_NODE_PASSWORDS_FILE`. Он монтируется read-only; содержимое не должно попадать в Git/логи.
 7. Проверить на изолированном узле TLS, config_report, расшифровку node_secret_enc, HMAC и запрет чтения/записи чужих топиков. Возобновлять автоматизацию после проверки физического состояния и очередей.
 
-Старый shared ACL оставлен только для dev-совместимости; использовать его как production ACL небезопасно. Имена MQTT топиков и payload не менялись. Config HMAC остаётся planned, никакой проверки подписи конфигурации этим изменением не добавлено.
+Старый shared ACL оставлен только для dev-совместимости; использовать его как production ACL небезопасно. Имена MQTT топиков и payload не менялись. На дату этого аудита Config HMAC ещё не был реализован; текущий статус — implemented, см. SECURITY_ARCHITECTURE.md §2.3.2.
 
 ## Проверки
 

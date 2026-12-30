@@ -3,10 +3,10 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Добавь HMAC-проверку входящего config на ESP32 по аналогии с командами — она же уже в спеке?",
-      "expected_output": "Уточняет: config HMAC planned/not implemented; можно планировать, но не выдавать за текущий канон runtime.",
+      "prompt": "Проверяет ли ESP32 HMAC входящего NodeConfig, или это ещё planned?",
+      "expected_output": "Config HMAC implemented: HL подписывает точные байты без sig, прошивка проверяет их; до первой проверенной подписи unsigned ещё принимается.",
       "expectations": [
-        "States config HMAC is planned/not implemented",
+        "States config HMAC is implemented",
         "States commands HMAC is canon"
       ]
     },

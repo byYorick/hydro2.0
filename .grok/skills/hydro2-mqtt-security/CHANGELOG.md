@@ -1,5 +1,9 @@
 # Changelog — hydro2-mqtt-security
 
+## 0.2.3 — 2026-12-30
+
+- Config HMAC отмечен как implemented: runtime проверяет полный payload NodeConfig.
+
 ## 0.2.2 — 2026-11-07
 
 - Синхронизированы исправленные PWM, LIGHT_INTENSITY и HMAC fixed-work comparison; сохранены ограничения старых установленных бинарников.
