@@ -22,6 +22,7 @@ idf_component_register(
         heartbeat_task
         connection_status
         relay_driver
+        actuator_failsafe
         factory_reset_button
         driver
         esp_wifi

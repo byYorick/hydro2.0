@@ -44,6 +44,11 @@ extern "C" {
 #define RELAY_NODE_FACTORY_RESET_HOLD_MS        10000U
 #define RELAY_NODE_FACTORY_RESET_POLL_INTERVAL  50U
 
+/* E-STOP: GPIO 4 свободен (реле 25/26/27, I2C 21/22, reset 0). Active-low, как на остальных актуаторных нодах. */
+#define RELAY_NODE_ESTOP_GPIO                   GPIO_NUM_4
+#define RELAY_NODE_ESTOP_ACTIVE_LOW             1
+#define RELAY_NODE_ESTOP_DEBOUNCE_MS            80U
+
 #ifdef __cplusplus
 }
 #endif

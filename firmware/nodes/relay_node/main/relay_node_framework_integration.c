@@ -15,6 +15,7 @@
 #include "relay_node_defaults.h"
 #include "relay_node_hw_map.h"
 #include "relay_driver.h"
+#include "actuator_failsafe.h"
 #include "mqtt_manager.h"
 #include "oled_ui.h"
 #include "config_storage.h"
@@ -54,6 +55,7 @@ static QueueHandle_t s_auto_off_done_queue = NULL;
 
 // Forward declaration для callback safe_mode
 static esp_err_t relay_node_disable_actuators_in_safe_mode(void *user_ctx);
+static void relay_node_init_actuator_failsafe(void);
 static cJSON *relay_node_channels_callback(void *user_ctx);
 static void relay_node_config_handler_wrapper(
     const char *topic,
@@ -244,10 +246,10 @@ static relay_node_auto_off_entry_t *relay_node_get_auto_off_entry(const char *ch
     return NULL;
 }
 
-static void relay_node_schedule_auto_off(const char *channel, const char *cmd_id, uint32_t duration_ms) {
+static bool relay_node_schedule_auto_off(const char *channel, const char *cmd_id, uint32_t duration_ms) {
     relay_node_auto_off_entry_t *entry = relay_node_get_auto_off_entry(channel, true);
     if (!entry) {
-        return;
+        return false;
     }
 
     if (cmd_id && cmd_id[0]) {
@@ -265,18 +267,21 @@ static void relay_node_schedule_auto_off(const char *channel, const char *cmd_id
                                     relay_node_auto_off_timer_cb);
         if (!entry->timer) {
             ESP_LOGW(TAG, "Failed to create auto-off timer for channel %s", channel);
-            return;
+            entry->in_use = false;
+            return false;
         }
     }
 
     if (xTimerChangePeriod(entry->timer, pdMS_TO_TICKS(duration_ms), 0) != pdPASS) {
         ESP_LOGW(TAG, "Failed to set auto-off timer for channel %s", channel);
-        return;
+        return false;
     }
 
     if (xTimerStart(entry->timer, 0) != pdPASS) {
         ESP_LOGW(TAG, "Failed to start auto-off timer for channel %s", channel);
+        return false;
     }
+    return true;
 }
 
 static void relay_node_cancel_auto_off(const char *channel, bool clear_cmd_id) {
@@ -507,6 +512,17 @@ static esp_err_t handle_set_state(
     if (duration_ms > RELAY_NODE_MAX_AUTO_OFF_DURATION_MS) {
         duration_ms = RELAY_NODE_MAX_AUTO_OFF_DURATION_MS;
     }
+
+    if (state == 1 && actuator_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            cmd_id,
+            "ERROR",
+            "estop_active",
+            "E-Stop is active; actuator ON commands are rejected",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
     
     bool use_delayed_done = (state == 1 && duration_ms > 0);
 
@@ -541,8 +557,15 @@ static esp_err_t handle_set_state(
         relay_node_cancel_auto_off(channel, true);
     } else {
         if (use_delayed_done) {
-            final_status = "ACK";
-            relay_node_schedule_auto_off(channel, cmd_id, duration_ms);
+            if (!relay_node_schedule_auto_off(channel, cmd_id, duration_ms)) {
+                (void)relay_driver_set_state(channel, RELAY_STATE_OPEN);
+                final_status = "ERROR";
+                error_code = "auto_off_failed";
+                error_message = "Relay opened because auto-off timer was not armed";
+                err = ESP_FAIL;
+            } else {
+                final_status = "ACK";
+            }
         } else {
             final_status = "DONE";
             relay_node_cancel_auto_off(channel, true);
@@ -613,6 +636,16 @@ static esp_err_t handle_toggle(
     }
 
     relay_state_t new_state = (current_state == RELAY_STATE_OPEN) ? RELAY_STATE_CLOSED : RELAY_STATE_OPEN;
+    if (new_state == RELAY_STATE_CLOSED && actuator_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            cmd_id,
+            "ERROR",
+            "estop_active",
+            "E-Stop is active; actuator ON commands are rejected",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t err = relay_driver_set_state(channel, new_state);
     
     if (err != ESP_OK) {
@@ -662,6 +695,7 @@ static esp_err_t handle_toggle(
 // Инициализация node_framework для relay_node
 esp_err_t relay_node_framework_init(void) {
     ESP_LOGI(TAG, "Initializing node_framework for relay_node...");
+    relay_node_init_actuator_failsafe();
 
     if (!s_auto_off_done_queue) {
         s_auto_off_done_queue = xQueueCreate(8, sizeof(relay_node_done_event_t));
@@ -770,6 +804,25 @@ static esp_err_t relay_node_disable_actuators_in_safe_mode(void *user_ctx) {
     (void)user_ctx;
     ESP_LOGW(TAG, "Disabling all actuators in safe mode");
     return relay_driver_emergency_stop_all_safe();
+}
+
+static esp_err_t relay_node_failsafe_safe_state(void *ctx) {
+    (void)ctx;
+    return relay_driver_emergency_stop_all_safe();
+}
+
+static void relay_node_init_actuator_failsafe(void) {
+    actuator_failsafe_config_t cfg = {
+        .gpio_pin = RELAY_NODE_ESTOP_GPIO,
+        .active_low = (RELAY_NODE_ESTOP_ACTIVE_LOW != 0),
+        .debounce_ms = RELAY_NODE_ESTOP_DEBOUNCE_MS,
+        .safe_state_cb = relay_node_failsafe_safe_state,
+        .safe_state_ctx = NULL,
+    };
+    esp_err_t fs_err = actuator_failsafe_init(&cfg);
+    if (fs_err != ESP_OK) {
+        ESP_LOGE(TAG, "E-STOP input init failed: %s", esp_err_to_name(fs_err));
+    }
 }
 
 // Регистрация MQTT обработчиков через node_framework
