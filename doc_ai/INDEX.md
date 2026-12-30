@@ -37,7 +37,8 @@
 | [14_GROWING_REFERENCE](14_GROWING_REFERENCE/README.md) | Агрономические и аппаратные справочники выращивания |
 | [adr](adr/README.md) | Архитектурные решения (`proposed`): перечень систем, общий бак, fail-safe «всё off», MQTT prod |
 
-Разбор 2026-12-29, графы AE3 и план исполнения: [SYSTEM_REVIEW_2026_12_29.md](SYSTEM_REVIEW_2026_12_29.md), [AE3_WORKFLOW_GRAPHS.md](AE3_WORKFLOW_GRAPHS.md), [IMPROVEMENT_EXECUTION_PLAN.md](IMPROVEMENT_EXECUTION_PLAN.md).
+Разбор 2026-12-29, графы AE3 и план исполнения: [SYSTEM_REVIEW_2026_12_29.md](SYSTEM_REVIEW_2026_12_29.md), [AE3_WORKFLOW_GRAPHS.md](AE3_WORKFLOW_GRAPHS.md), [IMPROVEMENT_EXECUTION_PLAN.md](IMPROVEMENT_EXECUTION_PLAN.md).  
+Аудит прошивок 2026-12-30: [FIRMWARE_AUDIT_2026_12_30.md](FIRMWARE_AUDIT_2026_12_30.md).
 
 ## Защищённые контракты
 
