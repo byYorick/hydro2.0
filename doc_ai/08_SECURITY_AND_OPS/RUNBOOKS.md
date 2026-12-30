@@ -476,10 +476,15 @@ python tools/ci/qualify_release_images.py \
   --export-images
 ```
 
-Пять application images используют production Dockerfiles, три infra images —
-те же версии, что production Compose. Manifest содержит Git revision, fingerprint
-tracked/untracked исходников, image IDs/digests, platform и при экспорте SHA256
-архива. При ошибке status=`failed`, exit ненулевой; публикации registry и deployment
+План охватывает пять сборок приложений и восемь инфраструктурных образов
+основного production Compose, включая обязательный мониторинг. Опциональные
+Grafana и симулятор в этот набор не входят. В `source.runtime_files_sha256`
+записаны контрольные суммы файлов репозитория, включая Compose, настройки
+мониторинга и скрипты резервного копирования. Проверка не аттестует секреты
+и сертификаты площадки. Манифест сборки содержит Git revision, отпечаток
+исходников, идентификаторы образов, платформу и при экспорте SHA256 архива.
+Если за время сборки изменились версия кода, исходники, конфигурация или
+идентификатор образа по тегу, квалификация завершается ошибкой. При ошибке status=`failed`, exit ненулевой; публикации registry и deployment
 нет. Проверочный frontend использует `qualification.invalid` и публичный test key:
 эти артефакты не являются готовой конфигурацией production. Для рабочего ввода нужны
 реальные `PUBLIC_HOST`, WS параметры и `REVERB_APP_KEY` из целевого окружения и

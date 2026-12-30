@@ -30,7 +30,42 @@ INFRA = {
     "mqtt": "eclipse-mosquitto:2.0.22",
     "db": "timescale/timescaledb:2.28.2-pg16",
     "redis": "redis:7.4.9-alpine",
+    "blackbox": "prom/blackbox-exporter:v0.28.0",
+    "postgres-exporter": "prometheuscommunity/postgres-exporter:v0.20.1",
+    "redis-exporter": "oliver006/redis_exporter:v1.87.0",
+    "prometheus": "prom/prometheus:v3.13.1",
+    "alertmanager": "prom/alertmanager:v0.28.1",
 }
+
+
+# Repository inputs mounted at runtime, never the interpolated Compose model,
+# deployment .env, private MQTT bundles, certificates or backup contents.
+RUNTIME_FILES = (
+    "backend/docker-compose.prod.yml",
+    "backend/configs/prod/alertmanager/config.yml",
+    "backend/configs/prod/blackbox.yml",
+    "backend/configs/prod/prometheus.yml",
+    "backend/configs/prod/prometheus/alerts.yml",
+    "backend/scripts/alertmanager-entrypoint.sh",
+    "backend/services/mqtt-bridge/mosquitto-entrypoint.sh",
+    "backend/services/mqtt-bridge/mosquitto.prod.conf",
+    "backend/error_codes.json",
+    "backend/api_error_raw_translations.json",
+)
+
+
+def runtime_files() -> dict[str, str]:
+    paths = [ROOT / name for name in RUNTIME_FILES]
+    paths.extend(sorted((ROOT / "backend/scripts/backup").glob("*.sh")))
+    result = {}
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Missing or symlinked runtime file: {path.name}")
+        with path.open("rb") as stream:
+            result[path.relative_to(ROOT).as_posix()] = hashlib.file_digest(
+                stream, "sha256"
+            ).hexdigest()
+    return result
 
 
 def source_identity() -> dict:
@@ -66,7 +101,12 @@ def source_identity() -> dict:
         with path.open("rb") as stream:
             digest.update(hashlib.file_digest(stream, "sha256").digest())
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
-    return {"commit": commit, "working_tree_sha256": digest.hexdigest(), "dirty": dirty}
+    return {
+        "commit": commit,
+        "working_tree_sha256": digest.hexdigest(),
+        "runtime_files_sha256": runtime_files(),
+        "dirty": dirty,
+    }
 
 
 def image_metadata(ref: str) -> dict:
@@ -215,8 +255,13 @@ def qualify(args: argparse.Namespace) -> int:
                     "name": archive.name,
                     "sha256": hashlib.file_digest(stream, "sha256").hexdigest(),
                 }
-        if source_identity()["working_tree_sha256"] != identity["working_tree_sha256"]:
-            raise ValueError("Source files changed while images were building")
+        final = source_identity()
+        for key in ("commit", "working_tree_sha256", "runtime_files_sha256"):
+            if final[key] != identity[key]:
+                raise ValueError("Release inputs changed during qualification")
+        for row in manifest["results"]:
+            if image_metadata(row["image"])["Id"] != row["Id"]:
+                raise ValueError("Image tag changed during qualification")
         manifest["status"] = "built"
         save()
         print(
