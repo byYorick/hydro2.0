@@ -18,6 +18,7 @@
 #include "wifi_manager.h"
 #include "i2c_bus.h"
 #include "trema_ec.h"
+#include "ds18b20.h"
 #include "oled_ui.h"
 #include "pump_driver.h"
 #include "dose_limit_node.h"
@@ -224,6 +225,11 @@ esp_err_t ec_node_init_step_ec_sensor(ec_node_init_context_t *ctx,
                                       ec_node_init_step_result_t *result) {
     (void)ctx;
     ESP_LOGI(TAG, "[Step 4/8] EC Sensor init...");
+    if (ds18b20_init(EC_NODE_DS18B20_GPIO) != ESP_OK) {
+        ESP_LOGW(TAG, "DS18B20 GPIO init failed; EC compensation stays on last stored temperature or 25C");
+    } else {
+        ESP_LOGI(TAG, "DS18B20 1-Wire on GPIO %d (external 4.7k pull-up required)", EC_NODE_DS18B20_GPIO);
+    }
     
     if (result) {
         result->component_name = "ec_sensor";

@@ -19,6 +19,7 @@
 #include "actuator_failsafe.h"
 #include "dose_limit_node.h"
 #include "trema_ec.h"
+#include "ds18b20.h"
 #include "mqtt_manager.h"
 #include "config_storage.h"
 #include "node_utils.h"
@@ -165,6 +166,11 @@ void ec_node_ec_poll_sensor_once(void)
     float temp_check = 0.0f;
     if (sensor_ready) {
         (void)trema_ec_get_temperature(&temp_check);
+    }
+
+    float solution_c = 0.0f;
+    if (ds18b20_poll(&solution_c) == DS18B20_OK) {
+        (void)config_storage_set_last_temperature(solution_c);
     }
 
     float compensation_temp = 25.0f;

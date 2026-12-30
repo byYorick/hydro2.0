@@ -1420,10 +1420,23 @@ esp_err_t config_storage_validate(const char *json_config, size_t json_len,
     return ESP_OK;
 }
 
+static bool s_last_temperature_valid = false;
+static float s_last_temperature_c = 25.0f;
+
 esp_err_t config_storage_set_last_temperature(float temperature) {
     if (s_nvs_handle == 0) {
         ESP_LOGE(TAG, "Config storage not initialized");
         return ESP_ERR_INVALID_STATE;
+    }
+
+    /* RAM обновляется всегда. NVS пишется только при заметном изменении, чтобы не изнашивать flash. */
+    bool persist = !s_last_temperature_valid ||
+                   (temperature > s_last_temperature_c + 0.25f) ||
+                   (temperature < s_last_temperature_c - 0.25f);
+    s_last_temperature_c = temperature;
+    s_last_temperature_valid = true;
+    if (!persist) {
+        return ESP_OK;
     }
 
     esp_err_t err = nvs_set_blob(s_nvs_handle, NVS_TEMP_KEY, &temperature, sizeof(temperature));
@@ -1447,12 +1460,21 @@ esp_err_t config_storage_get_last_temperature(float *temperature) {
         return ESP_ERR_INVALID_ARG;
     }
 
+    if (s_last_temperature_valid) {
+        *temperature = s_last_temperature_c;
+        return ESP_OK;
+    }
+
     if (s_nvs_handle == 0) {
         return ESP_ERR_INVALID_STATE;
     }
 
     size_t length = sizeof(float);
     esp_err_t err = nvs_get_blob(s_nvs_handle, NVS_TEMP_KEY, temperature, &length);
+    if (err == ESP_OK) {
+        s_last_temperature_c = *temperature;
+        s_last_temperature_valid = true;
+    }
     if (err != ESP_OK) {
         return err;
     }
