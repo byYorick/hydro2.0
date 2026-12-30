@@ -1417,7 +1417,7 @@ node → heartbeat → history-logger → nodes table (uptime, free_heap, rssi)
 
 Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Frontend >=3.0
 
-Исправления аудита 2026-11-14: production ACL привязан к индивидуальному authenticated username, явные правила генерирует tools/mqtt/generate_node_acl.py. Общий esp32_node/%c ACL допустим только в dev. Генератор не меняет топики или payload. MQTT_NODE_PASSWORDS_FILE задаёт индивидуальный ключ wrapping для каждого node_uid. Config HMAC по-прежнему planned, а не реализован. Прошивка расширяет cmd_id buffer до 129 байт (128 ASCII символов), command-name buffer до 257 байт (64 Unicode codepoints UTF-8), согласуя ограничения с JSON Schema.
+Исправления аудита 2026-11-14: production ACL привязан к индивидуальному authenticated username, явные правила генерирует tools/mqtt/generate_node_acl.py. Общий esp32_node/%c ACL допустим только в dev. Генератор не меняет топики или payload. MQTT_NODE_PASSWORDS_FILE задаёт индивидуальный ключ wrapping для каждого node_uid. Config HMAC реализован: подписываются точные байты JSON без `sig`, прошивка проверяет их и отвергает откат `ts`. Прошивка расширяет cmd_id buffer до 129 байт (128 ASCII символов), command-name buffer до 257 байт (64 Unicode codepoints UTF-8), согласуя ограничения с JSON Schema.
 
 
 ### Offline credentials bundle (2026-11-14)

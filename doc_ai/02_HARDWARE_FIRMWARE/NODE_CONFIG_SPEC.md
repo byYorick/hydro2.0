@@ -290,7 +290,7 @@ Laravel `NodeConfigService` при отсутствии сохранённого
 
 **Server-push:** допускается `mqtt: {"configured": true}` — сохранить текущие MQTT credentials в NVS (аналогично `wifi`). Firmware отклоняет config **без** секции `mqtt`.
 
-**HMAC config:** подпись `ts`/`sig` на config-push — **planned** (см. `SECURITY_ARCHITECTURE.md` §2.3.2); в актуальной прошивке `node_config_handler` **не** verify HMAC config.
+**HMAC config:** history-logger подписывает точные JSON-байты без поля `sig` и добавляет `sig` последним. Прошивка проверяет HMAC этих байт. До первой успешно проверенной подписи unsigned конфиг принимается. После неё unsigned конфиг и `ts` меньше уже принятого отвергаются. Latch ставится только если секрет был на узле и проверка прошла.
 
 **Temp binding:** пока узел в temp-namespace (`gh-temp` / `zn-temp`), повторный temp→temp config может быть ACK без apply; полный apply — после user binding в реальную зону (`CONFIG_REPORT_HANDLING.md`).
 
