@@ -36,6 +36,7 @@
 #include <stdlib.h>
 
 static const char *TAG = "trema_ec";
+static uint8_t trema_ec_get_calibration_locked(uint8_t *info_out);
 
 /** ID линейки чипов Flash-I²C / Metro — как в `iarduino_I2C_TDS.h`. */
 #define TREMA_EC_CHIP_ID_FLASH 0x3CU
@@ -576,6 +577,49 @@ bool trema_ec_calibrate(uint8_t stage, uint16_t known_tds)
     }
 
     ESP_LOGI(TAG, "Calibration stage %d started with TDS %u ppm", stage, known_tds);
+
+    const uint32_t poll_ms = 200U;
+    const uint32_t idle_giveup_ms = 5000U;
+    const uint32_t max_busy_wait_ms = 45000U;
+    uint32_t elapsed = 0U;
+    bool saw_non_idle = false;
+
+    while (elapsed < max_busy_wait_ms) {
+        uint8_t st = trema_ec_get_calibration_locked(NULL);
+        if (st == 3) {
+            ESP_LOGW(TAG, "EC cal: module CALC_ERR (stage %u)", (unsigned)stage);
+            last_error = TREMA_EC_ERROR_INVALID_VALUE;
+            trema_ec_mutex_give();
+            return false;
+        }
+        if (st != 0) {
+            saw_non_idle = true;
+        } else if (saw_non_idle) {
+            break;
+        }
+        if (!saw_non_idle && elapsed >= idle_giveup_ms) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(poll_ms));
+        elapsed += poll_ms;
+    }
+
+    if (saw_non_idle && trema_ec_get_calibration_locked(NULL) != 0) {
+        ESP_LOGW(TAG, "EC cal: timeout waiting for idle after busy (stage %u)", (unsigned)stage);
+        last_error = TREMA_EC_ERROR_I2C;
+        trema_ec_mutex_give();
+        return false;
+    }
+    if (!saw_non_idle) {
+        ESP_LOGW(TAG, "EC cal: module did not report busy flags; settling 2 s before result check");
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        if (trema_ec_get_calibration_locked(NULL) == 3) {
+            last_error = TREMA_EC_ERROR_INVALID_VALUE;
+            trema_ec_mutex_give();
+            return false;
+        }
+    }
+
     last_error = TREMA_EC_ERROR_NONE;
     trema_ec_mutex_give();
     return true;
