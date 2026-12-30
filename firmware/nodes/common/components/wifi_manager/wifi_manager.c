@@ -11,6 +11,7 @@
 #include "esp_random.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include <string.h>
@@ -32,6 +33,46 @@ static bool s_manual_disconnect = false;  // Флаг для ручного от
 static uint32_t s_reconnect_attempts = 0;  // Счетчик попыток переподключения
 static uint32_t s_max_reconnect_attempts = WIFI_MAX_RECONNECT_ATTEMPTS_DEFAULT;
 static bool s_auto_reconnect = WIFI_AUTO_RECONNECT_DEFAULT;
+static esp_timer_handle_t s_reconnect_timer = NULL;
+
+static void wifi_reconnect_timer_cb(void *arg)
+{
+    (void)arg;
+    if (s_manual_disconnect || !s_auto_reconnect || s_is_connected) {
+        return;
+    }
+    esp_err_t err = esp_wifi_connect();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Deferred Wi-Fi reconnect failed: %s", esp_err_to_name(err));
+    }
+}
+
+static void wifi_schedule_reconnect(uint32_t delay_ms)
+{
+    if (s_reconnect_timer == NULL) {
+        const esp_timer_create_args_t args = {
+            .callback = wifi_reconnect_timer_cb,
+            .name = "wifi_reconn",
+        };
+        if (esp_timer_create(&args, &s_reconnect_timer) != ESP_OK) {
+            ESP_LOGW(TAG, "Wi-Fi reconnect timer unavailable, connecting immediately");
+            (void)esp_wifi_connect();
+            return;
+        }
+    }
+    (void)esp_timer_stop(s_reconnect_timer);
+    if (esp_timer_start_once(s_reconnect_timer, (uint64_t)delay_ms * 1000ULL) != ESP_OK) {
+        ESP_LOGW(TAG, "Wi-Fi reconnect timer start failed, connecting immediately");
+        (void)esp_wifi_connect();
+    }
+}
+
+static void wifi_cancel_reconnect(void)
+{
+    if (s_reconnect_timer != NULL) {
+        (void)esp_timer_stop(s_reconnect_timer);
+    }
+}
 
 // Handles для event handlers (нужны для удаления при deinit)
 static esp_event_handler_instance_t s_wifi_event_handler_instance = NULL;
@@ -109,8 +150,7 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                         ESP_LOGI(TAG, "Reconnecting to Wi-Fi in %u ms (attempt %d/unlimited)",
                                  (unsigned)delay_ms, s_reconnect_attempts);
                     }
-                    vTaskDelay(pdMS_TO_TICKS(delay_ms));
-                    esp_wifi_connect();
+                    wifi_schedule_reconnect(delay_ms);
                 }
                 break;
             }
@@ -125,6 +165,7 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                 ESP_LOGI(TAG, "Got IP:" IPSTR, IP2STR(&event->ip_info.ip));
                 s_is_connected = true;
                 s_reconnect_attempts = 0;  // Сбрасываем счетчик при успешном подключении
+                wifi_cancel_reconnect();
                 xEventGroupClearBits(s_wifi_event_group, WIFI_FAIL_BIT);
                 xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
                 
@@ -333,6 +374,12 @@ void wifi_manager_deinit(void) {
     if (s_wifi_event_group != NULL) {
         vEventGroupDelete(s_wifi_event_group);
         s_wifi_event_group = NULL;
+    }
+
+    wifi_cancel_reconnect();
+    if (s_reconnect_timer != NULL) {
+        (void)esp_timer_delete(s_reconnect_timer);
+        s_reconnect_timer = NULL;
     }
     
     // Сброс флагов
