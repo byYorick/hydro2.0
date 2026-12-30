@@ -16,6 +16,7 @@
 #include "node_telemetry_engine.h"
 #include "pump_driver.h"
 #include "actuator_failsafe.h"
+#include "node_link_loss_failsafe.h"
 #include "ina209.h"
 #include "mqtt_manager.h"
 #include "esp_log.h"
@@ -101,6 +102,16 @@ static esp_err_t handle_run_pump(const char *channel, const cJSON *params, cJSON
             "ERROR",
             "estop_active",
             "E-Stop is latched; actuator ON commands are rejected",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (node_link_loss_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            NULL,
+            "ERROR",
+            "link_loss_active",
+            "Link-loss fail-safe is active; actuator ON waits for a new command after MQTT reconnect",
             NULL
         );
         return ESP_ERR_INVALID_STATE;

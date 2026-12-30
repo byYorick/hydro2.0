@@ -6,6 +6,7 @@
 #include "pwm_driver.h"
 #include "config_storage.h"
 #include "actuator_failsafe.h"
+#include "node_link_loss_failsafe.h"
 #include "esp_log.h"
 #include "driver/ledc.h"
 #include "freertos/FreeRTOS.h"
@@ -248,14 +249,23 @@ esp_err_t pwm_driver_set_duty_percent(const char *channel_name, float duty_perce
         duty_percent = 100.0f;
     }
 
-    if (duty_percent > 0.0f && actuator_failsafe_is_latched()) {
-        ESP_LOGW(TAG, "E-STOP latched, refusing PWM on %s", channel_name ? channel_name : "?");
+    if (duty_percent > 0.0f &&
+        (actuator_failsafe_is_latched() || node_link_loss_failsafe_is_latched())) {
+        ESP_LOGW(TAG, "Fail-safe latched, refusing PWM on %s", channel_name ? channel_name : "?");
         return ESP_ERR_INVALID_STATE;
     }
 
     if (xSemaphoreTake(s_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
         ESP_LOGE(TAG, "Failed to lock PWM driver");
         return ESP_ERR_TIMEOUT;
+    }
+
+    if (duty_percent > 0.0f &&
+        (actuator_failsafe_is_latched() || node_link_loss_failsafe_is_latched())) {
+        xSemaphoreGive(s_mutex);
+        ESP_LOGW(TAG, "Fail-safe latched after mutex, refusing PWM on %s",
+                 channel_name ? channel_name : "?");
+        return ESP_ERR_INVALID_STATE;
     }
 
     pwm_channel_t *channel = pwm_driver_find_channel(channel_name);
@@ -280,4 +290,39 @@ esp_err_t pwm_driver_set_duty_percent(const char *channel_name, float duty_perce
 
     xSemaphoreGive(s_mutex);
     return err;
+}
+
+esp_err_t pwm_driver_force_all_off(void)
+{
+    if (!s_timer_configured || s_channel_count == 0) {
+        return ESP_OK;
+    }
+
+    ESP_LOGW(TAG, "Forcing all PWM channels to 0%%");
+    esp_err_t first_err = ESP_OK;
+    for (size_t i = 0; i < s_channel_count; i++) {
+        if (!s_channels[i].initialized) {
+            continue;
+        }
+        esp_err_t err = ledc_set_duty(s_channels[i].speed_mode, s_channels[i].ledc_channel, 0);
+        if (err == ESP_OK) {
+            err = ledc_update_duty(s_channels[i].speed_mode, s_channels[i].ledc_channel);
+        }
+        if (err != ESP_OK && first_err == ESP_OK) {
+            first_err = err;
+        }
+    }
+
+    if (s_mutex == NULL || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(200)) != pdTRUE) {
+        ESP_LOGW(TAG, "force_all_off: mutex busy, duty forced 0, state sync deferred");
+        return first_err != ESP_OK ? first_err : ESP_ERR_TIMEOUT;
+    }
+
+    for (size_t i = 0; i < s_channel_count; i++) {
+        if (s_channels[i].initialized) {
+            s_channels[i].duty_percent = 0.0f;
+        }
+    }
+    xSemaphoreGive(s_mutex);
+    return first_err;
 }

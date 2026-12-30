@@ -16,6 +16,7 @@
 #include "relay_node_hw_map.h"
 #include "relay_driver.h"
 #include "actuator_failsafe.h"
+#include "node_link_loss_failsafe.h"
 #include "mqtt_manager.h"
 #include "oled_ui.h"
 #include "config_storage.h"
@@ -523,6 +524,16 @@ static esp_err_t handle_set_state(
         );
         return ESP_ERR_INVALID_STATE;
     }
+    if (state == 1 && node_link_loss_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            cmd_id,
+            "ERROR",
+            "link_loss_active",
+            "Link-loss fail-safe is active; actuator ON waits for a new command after MQTT reconnect",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
     
     bool use_delayed_done = (state == 1 && duration_ms > 0);
 
@@ -642,6 +653,16 @@ static esp_err_t handle_toggle(
             "ERROR",
             "estop_active",
             "E-Stop is active; actuator ON commands are rejected",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (new_state == RELAY_STATE_CLOSED && node_link_loss_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            cmd_id,
+            "ERROR",
+            "link_loss_active",
+            "Link-loss fail-safe is active; actuator ON waits for a new command after MQTT reconnect",
             NULL
         );
         return ESP_ERR_INVALID_STATE;

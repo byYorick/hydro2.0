@@ -19,8 +19,20 @@
 
 static const char *TAG = "relay_driver";
 
-/* Слабая ссылка: нода с actuator_failsafe подставляет сильный символ. */
+/* Слабые ссылки: нода с failsafe подставляет сильный символ. */
 extern bool actuator_failsafe_is_latched(void) __attribute__((weak));
+extern bool node_link_loss_failsafe_is_latched(void) __attribute__((weak));
+
+static bool relay_energize_blocked(void)
+{
+    if (actuator_failsafe_is_latched && actuator_failsafe_is_latched()) {
+        return true;
+    }
+    if (node_link_loss_failsafe_is_latched && node_link_loss_failsafe_is_latched()) {
+        return true;
+    }
+    return false;
+}
 
 #define MAX_RELAY_CHANNELS 16
 #define RELAY_DRIVER_MAX_STRING_LEN 64
@@ -54,6 +66,15 @@ __attribute__((weak)) bool relay_driver_resolve_hw_gpio(const char *channel_name
 static esp_err_t relay_driver_set_gpio_state(int gpio_pin, bool active, bool active_high) {
     int level = active ? (active_high ? 1 : 0) : (active_high ? 0 : 1);
     return gpio_set_level(gpio_pin, level);
+}
+
+static void relay_channel_force_open_gpio(const relay_channel_t *channel)
+{
+    bool gpio_active = false;
+    if (channel->relay_type == RELAY_TYPE_NC) {
+        gpio_active = true;
+    }
+    (void)relay_driver_set_gpio_state(channel->gpio_pin, gpio_active, channel->active_high);
 }
 
 esp_err_t relay_driver_init(const relay_channel_config_t *channels, size_t channel_count) {
@@ -295,16 +316,20 @@ esp_err_t relay_driver_set_state(const char *channel_name, relay_state_t state) 
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (state == RELAY_STATE_CLOSED &&
-        actuator_failsafe_is_latched &&
-        actuator_failsafe_is_latched()) {
-        ESP_LOGW(TAG, "E-STOP latched, refusing to close %s", channel_name);
+    if (state == RELAY_STATE_CLOSED && relay_energize_blocked()) {
+        ESP_LOGW(TAG, "Fail-safe latched, refusing to close %s", channel_name);
         return ESP_ERR_INVALID_STATE;
     }
     
     if (xSemaphoreTake(s_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
         ESP_LOGE(TAG, "Failed to take mutex");
         return ESP_ERR_TIMEOUT;
+    }
+
+    if (state == RELAY_STATE_CLOSED && relay_energize_blocked()) {
+        xSemaphoreGive(s_mutex);
+        ESP_LOGW(TAG, "Fail-safe latched after mutex, refusing to close %s", channel_name);
+        return ESP_ERR_INVALID_STATE;
     }
     
     // Поиск канала
@@ -390,17 +415,24 @@ esp_err_t relay_driver_emergency_stop_all_safe(void) {
 
     ESP_LOGW(TAG, "EMERGENCY STOP - all relays to safe OPEN state");
 
-    esp_err_t first_err = ESP_OK;
     for (size_t i = 0; i < s_channel_count; i++) {
-        if (!s_channels[i].initialized) {
-            continue;
-        }
-        esp_err_t err = relay_driver_set_state(s_channels[i].channel_name, RELAY_STATE_OPEN);
-        if (err != ESP_OK && first_err == ESP_OK) {
-            first_err = err;
+        if (s_channels[i].initialized) {
+            relay_channel_force_open_gpio(&s_channels[i]);
         }
     }
-    return first_err;
+
+    if (s_mutex == NULL || xSemaphoreTake(s_mutex, pdMS_TO_TICKS(200)) != pdTRUE) {
+        ESP_LOGW(TAG, "emergency_stop: mutex busy, outputs forced OPEN, state sync deferred");
+        return ESP_ERR_TIMEOUT;
+    }
+
+    for (size_t i = 0; i < s_channel_count; i++) {
+        if (s_channels[i].initialized) {
+            s_channels[i].current_state = RELAY_STATE_OPEN;
+        }
+    }
+    xSemaphoreGive(s_mutex);
+    return ESP_OK;
 }
 
 void relay_driver_append_active_channels_json(cJSON *relays_arr) {

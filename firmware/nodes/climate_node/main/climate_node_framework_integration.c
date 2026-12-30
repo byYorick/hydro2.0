@@ -18,6 +18,7 @@
 #include "relay_driver.h"
 #include "pwm_driver.h"
 #include "actuator_failsafe.h"
+#include "node_link_loss_failsafe.h"
 #include "sht3x.h"
 #include "ccs811.h"
 #include "mqtt_manager.h"
@@ -256,6 +257,16 @@ static esp_err_t handle_set_relay(
         );
         return ESP_ERR_INVALID_STATE;
     }
+    if (state && node_link_loss_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            NULL,
+            "ERROR",
+            "link_loss_active",
+            "Link-loss fail-safe is active; actuator ON waits for a new command after MQTT reconnect",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
 
     relay_state_t relay_state = state ? RELAY_STATE_CLOSED : RELAY_STATE_OPEN;
     
@@ -317,6 +328,16 @@ static esp_err_t handle_set_pwm(
             "ERROR",
             "estop_active",
             "E-Stop is active; actuator ON commands are rejected",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (duty_percent > 0.0f && node_link_loss_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            NULL,
+            "ERROR",
+            "link_loss_active",
+            "Link-loss fail-safe is active; actuator ON waits for a new command after MQTT reconnect",
             NULL
         );
         return ESP_ERR_INVALID_STATE;
@@ -740,59 +761,18 @@ esp_err_t climate_node_framework_init_integration(void) {
 esp_err_t climate_node_force_all_actuators_off(void) {
     climate_node_control_apply_now();
     ESP_LOGW(TAG, "Disabling all climate actuators");
-    
-    // Отключаем все реле и PWM через конфиг
-    // КРИТИЧНО: Используем статический буфер вместо стека для предотвращения переполнения
-    static char config_json[CONFIG_STORAGE_MAX_JSON_SIZE];
-    esp_err_t err = config_storage_get_json(config_json, sizeof(config_json));
-    esp_err_t stop_err = err;
-    if (err == ESP_OK) {
-        cJSON *config = cJSON_Parse(config_json);
-        if (config) {
-            cJSON *channels = cJSON_GetObjectItem(config, "channels");
-            if (channels && cJSON_IsArray(channels)) {
-                int channel_count = cJSON_GetArraySize(channels);
-                for (int i = 0; i < channel_count; i++) {
-                    cJSON *ch = cJSON_GetArrayItem(channels, i);
-                    if (ch && cJSON_IsObject(ch)) {
-                        cJSON *name = cJSON_GetObjectItem(ch, "name");
-                        cJSON *type = cJSON_GetObjectItem(ch, "type");
-                        cJSON *actuator = cJSON_GetObjectItem(ch, "actuator_type");
-                        if (cJSON_IsString(name) && cJSON_IsString(type)) {
-                            const char *channel_name = name->valuestring;
-                            const char *channel_type = type->valuestring;
-                            const char *actuator_type = cJSON_IsString(actuator) ? actuator->valuestring : NULL;
-                            const bool is_actuator = (strcasecmp(channel_type, "ACTUATOR") == 0);
-                            const char *kind = actuator_type ? actuator_type : channel_type;
 
-                            if (!is_actuator && actuator_type == NULL) {
-                                continue;
-                            }
-                            
-                            // Отключаем реле (RELAY/VALVE/FAN/HEATER/LED)
-                            if (kind &&
-                                (strcasecmp(kind, "RELAY") == 0 ||
-                                 strcasecmp(kind, "VALVE") == 0 ||
-                                 strcasecmp(kind, "FAN") == 0 ||
-                                 strcasecmp(kind, "HEATER") == 0 ||
-                                 strcasecmp(kind, "LED") == 0)) {
-                                esp_err_t off_err = relay_driver_set_state(channel_name, RELAY_STATE_OPEN);
-                                if (off_err != ESP_OK) stop_err = off_err;
-                            }
-                            
-                            // Отключаем PWM (устанавливаем duty в 0%)
-                            if (kind && strcasecmp(kind, "PWM") == 0) {
-                                esp_err_t off_err = pwm_driver_set_duty_percent(channel_name, 0.0f);
-                                if (off_err != ESP_OK) stop_err = off_err;
-                            }
-                        }
-                    }
-                }
-            }
-            cJSON_Delete(config);
-        } else {
-            stop_err = ESP_ERR_INVALID_ARG;
+    /* Гасим все каналы драйверов: E-STOP не должен зависеть от разбора NodeConfig. */
+    esp_err_t stop_err = ESP_OK;
+    if (relay_driver_is_initialized()) {
+        esp_err_t relay_err = relay_driver_emergency_stop_all_safe();
+        if (relay_err != ESP_OK) {
+            stop_err = relay_err;
         }
+    }
+    esp_err_t pwm_err = pwm_driver_force_all_off();
+    if (pwm_err != ESP_OK) {
+        stop_err = pwm_err;
     }
 
     climate_node_control_apply_now();

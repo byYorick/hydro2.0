@@ -27,6 +27,7 @@ esp_err_t pwm_driver_init(const pwm_driver_channel_config_t *channels, size_t ch
 esp_err_t pwm_driver_init_from_config(void);
 esp_err_t pwm_driver_deinit(void);
 esp_err_t pwm_driver_set_duty_percent(const char *channel_name, float duty_percent);
+esp_err_t pwm_driver_force_all_off(void);
 
 #ifdef __cplusplus
 }

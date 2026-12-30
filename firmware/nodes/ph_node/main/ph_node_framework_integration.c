@@ -18,6 +18,7 @@
 #include "correction_node_contract.h"
 #include "pump_driver.h"
 #include "actuator_failsafe.h"
+#include "node_link_loss_failsafe.h"
 #include "dose_limit_node.h"
 #include "trema_ph.h"
 #include "ds18b20.h"
@@ -333,6 +334,19 @@ static esp_err_t ph_node_enqueue_pump_command(
             "ERROR",
             "estop_active",
             "E-Stop is latched; actuator ON commands are rejected",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (node_link_loss_failsafe_is_latched()) {
+        if (extra) {
+            cJSON_Delete(extra);
+        }
+        *response = node_command_handler_create_response(
+            cmd_id,
+            "ERROR",
+            "link_loss_active",
+            "Link-loss fail-safe is active; actuator ON waits for a new command after MQTT reconnect",
             NULL
         );
         return ESP_ERR_INVALID_STATE;
@@ -1565,7 +1579,7 @@ static void ph_node_pump_retry_timer_cb(TimerHandle_t timer) {
 
 static esp_err_t ph_node_start_pump_command(const char *channel, uint32_t duration_ms,
                                             float *current_ma, bool *current_valid) {
-    if (actuator_failsafe_is_latched()) {
+    if (actuator_failsafe_is_latched() || node_link_loss_failsafe_is_latched()) {
         return ESP_ERR_INVALID_STATE;
     }
     esp_err_t err = pump_driver_run(channel, duration_ms);
@@ -1629,6 +1643,15 @@ static cJSON *ph_node_create_pump_failed_response(const char *cmd_id, const char
             "ERROR",
             "estop_active",
             "E-Stop is latched; actuator ON commands are rejected",
+            NULL
+        );
+    }
+    if (node_link_loss_failsafe_is_latched()) {
+        return node_command_handler_create_response(
+            cmd_id,
+            "ERROR",
+            "link_loss_active",
+            "Link-loss fail-safe is active; actuator ON waits for a new command after MQTT reconnect",
             NULL
         );
     }

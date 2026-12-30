@@ -6,6 +6,7 @@
 #include "actuator_failsafe.h"
 #include "node_command_handler.h"
 #include "node_framework.h"
+#include "node_link_loss_failsafe.h"
 #include "relay_driver.h"
 #include "mqtt_manager.h"
 #include "config_storage.h"
@@ -263,6 +264,13 @@ static esp_err_t handle_set_position(
     if (actuator_failsafe_is_latched()) {
         *response = node_command_handler_create_response(
             cmd_id, "ERROR", "estop_active", "E-STOP is latched; actuators stay off", NULL);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (node_link_loss_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            cmd_id, "ERROR", "link_loss_active",
+            "Link-loss fail-safe is active; actuator ON waits for a new command after MQTT reconnect",
+            NULL);
         return ESP_ERR_INVALID_STATE;
     }
     position = cJSON_GetObjectItem(params, "position_pct");

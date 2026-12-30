@@ -28,10 +28,16 @@ static const char *TAG = "pump_driver";
  * символ. Без компонента указатель NULL и включение не блокируется.
  */
 extern bool actuator_failsafe_is_latched(void) __attribute__((weak));
+extern bool node_link_loss_failsafe_is_latched(void) __attribute__((weak));
 
-static bool pump_energize_blocked_by_estop(const char *channel_name) {
+static bool pump_energize_blocked(const char *channel_name) {
     if (actuator_failsafe_is_latched && actuator_failsafe_is_latched()) {
         ESP_LOGW(TAG, "E-STOP latched, refusing to energize %s",
+                 channel_name != NULL ? channel_name : "?");
+        return true;
+    }
+    if (node_link_loss_failsafe_is_latched && node_link_loss_failsafe_is_latched()) {
+        ESP_LOGW(TAG, "Link-loss latched, refusing to energize %s",
                  channel_name != NULL ? channel_name : "?");
         return true;
     }
@@ -927,12 +933,17 @@ esp_err_t pump_driver_describe_last_start_fault(const char *channel_name,
 // Внутренние функции
 
 static esp_err_t pump_start_internal(const char *channel_name, uint32_t duration_ms, bool auto_stop_enabled) {
-    if (pump_energize_blocked_by_estop(channel_name)) {
+    if (pump_energize_blocked(channel_name)) {
         return ESP_ERR_INVALID_STATE;
     }
 
     if (xSemaphoreTake(s_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
+    }
+
+    if (pump_energize_blocked(channel_name)) {
+        xSemaphoreGive(s_mutex);
+        return ESP_ERR_INVALID_STATE;
     }
     
     pump_channel_t *channel = find_channel(channel_name);
