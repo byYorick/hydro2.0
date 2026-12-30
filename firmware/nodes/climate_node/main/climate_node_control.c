@@ -1,4 +1,5 @@
 #include "climate_node_control.h"
+#include "climate_node_framework_integration.h"
 
 #include "climate_control_logic.h"
 #include "climate_node_defaults.h"
@@ -332,8 +333,7 @@ static esp_err_t handle_set_position(
 static esp_err_t estop_safe_state(void *ctx)
 {
     (void)ctx;
-    climate_node_control_apply_now();
-    return ESP_OK;
+    return climate_node_force_all_actuators_off();
 }
 
 static esp_err_t config_output(gpio_num_t pin, int level)

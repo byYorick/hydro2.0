@@ -44,6 +44,12 @@ void climate_node_framework_register_mqtt_handlers(void);
  */
 esp_err_t climate_node_publish_telemetry_callback(void *user_ctx);
 
+/**
+ * Гасит все реле и PWM climate_node, затем останавливает форточки и вытяжку.
+ * Используется safe_mode, link-loss и E-STOP.
+ */
+esp_err_t climate_node_force_all_actuators_off(void);
+
 #ifdef __cplusplus
 }
 #endif

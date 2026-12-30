@@ -19,6 +19,9 @@
 
 static const char *TAG = "relay_driver";
 
+/* Слабая ссылка: нода с actuator_failsafe подставляет сильный символ. */
+extern bool actuator_failsafe_is_latched(void) __attribute__((weak));
+
 #define MAX_RELAY_CHANNELS 16
 #define RELAY_DRIVER_MAX_STRING_LEN 64
 
@@ -290,6 +293,13 @@ esp_err_t relay_driver_set_state(const char *channel_name, relay_state_t state) 
     if (channel_name == NULL) {
         ESP_LOGE(TAG, "Invalid channel name");
         return ESP_ERR_INVALID_ARG;
+    }
+
+    if (state == RELAY_STATE_CLOSED &&
+        actuator_failsafe_is_latched &&
+        actuator_failsafe_is_latched()) {
+        ESP_LOGW(TAG, "E-STOP latched, refusing to close %s", channel_name);
+        return ESP_ERR_INVALID_STATE;
     }
     
     if (xSemaphoreTake(s_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {

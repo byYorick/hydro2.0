@@ -17,6 +17,7 @@
 #include "climate_node_control.h"
 #include "relay_driver.h"
 #include "pwm_driver.h"
+#include "actuator_failsafe.h"
 #include "sht3x.h"
 #include "ccs811.h"
 #include "mqtt_manager.h"
@@ -245,6 +246,17 @@ static esp_err_t handle_set_relay(
         );
         return ESP_ERR_INVALID_ARG;
     }
+    if (state && actuator_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            NULL,
+            "ERROR",
+            "estop_active",
+            "E-Stop is active; actuator ON commands are rejected",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
+
     relay_state_t relay_state = state ? RELAY_STATE_CLOSED : RELAY_STATE_OPEN;
     
     esp_err_t err = relay_driver_set_state(channel, relay_state);
@@ -298,6 +310,17 @@ static esp_err_t handle_set_pwm(
         return ESP_ERR_INVALID_ARG;
     }
     float duty_percent = pwm.percent;
+
+    if (duty_percent > 0.0f && actuator_failsafe_is_latched()) {
+        *response = node_command_handler_create_response(
+            NULL,
+            "ERROR",
+            "estop_active",
+            "E-Stop is active; actuator ON commands are rejected",
+            NULL
+        );
+        return ESP_ERR_INVALID_STATE;
+    }
 
     esp_err_t err = pwm_driver_set_duty_percent(channel, duty_percent);
     if (err != ESP_OK) {
@@ -714,11 +737,9 @@ esp_err_t climate_node_framework_init_integration(void) {
     return ESP_OK;
 }
 
-// Callback для отключения актуаторов в safe_mode
-static esp_err_t climate_node_disable_actuators_in_safe_mode(void *user_ctx) {
-    (void)user_ctx;
+esp_err_t climate_node_force_all_actuators_off(void) {
     climate_node_control_apply_now();
-    ESP_LOGW(TAG, "Disabling all actuators in safe mode");
+    ESP_LOGW(TAG, "Disabling all climate actuators");
     
     // Отключаем все реле и PWM через конфиг
     // КРИТИЧНО: Используем статический буфер вместо стека для предотвращения переполнения
@@ -776,6 +797,13 @@ static esp_err_t climate_node_disable_actuators_in_safe_mode(void *user_ctx) {
 
     climate_node_control_apply_now();
     return stop_err;
+}
+
+// Callback для отключения актуаторов в safe_mode
+static esp_err_t climate_node_disable_actuators_in_safe_mode(void *user_ctx) {
+    (void)user_ctx;
+    ESP_LOGW(TAG, "Disabling all actuators in safe mode");
+    return climate_node_force_all_actuators_off();
 }
 
 static bool climate_node_has_pwm_channels(const cJSON *config) {

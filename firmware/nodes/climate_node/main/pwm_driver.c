@@ -5,6 +5,7 @@
 
 #include "pwm_driver.h"
 #include "config_storage.h"
+#include "actuator_failsafe.h"
 #include "esp_log.h"
 #include "driver/ledc.h"
 #include "freertos/FreeRTOS.h"
@@ -245,6 +246,11 @@ esp_err_t pwm_driver_set_duty_percent(const char *channel_name, float duty_perce
         duty_percent = 0.0f;
     } else if (duty_percent > 100.0f) {
         duty_percent = 100.0f;
+    }
+
+    if (duty_percent > 0.0f && actuator_failsafe_is_latched()) {
+        ESP_LOGW(TAG, "E-STOP latched, refusing PWM on %s", channel_name ? channel_name : "?");
+        return ESP_ERR_INVALID_STATE;
     }
 
     if (xSemaphoreTake(s_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
