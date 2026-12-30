@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Mapping, Sequence
 
+from ae3lite.domain.errors import TaskExecutionError
 from ae3lite.domain.services.correction_planner import resolve_dose_feedback_from_response
 
 
@@ -54,11 +55,18 @@ def resolve_dose_outcome(
     batch_result: Mapping[str, Any],
     status_index: int = 0,
 ) -> tuple[float, int, bool]:
+    details = response_details_from_batch(batch_result, status_index=status_index)
+    receipt = details.get("_ae3_dose_receipt")
+    if isinstance(receipt, Mapping):
+        if receipt.get("basis") == "unknown" or receipt.get("volume_ml") is None:
+            raise TaskExecutionError("dose_outcome_unknown", "Не удалось установить объём дозы")
+        volume = float(receipt["volume_ml"])
+        return volume, int(receipt["duration_ms"]), volume != planned_ml
     return resolve_dose_feedback_from_response(
         planned_ml=planned_ml,
         planned_duration_ms=planned_duration_ms,
         ml_per_sec=ml_per_sec,
-        response_details=response_details_from_batch(batch_result, status_index=status_index),
+        response_details=details,
     )
 
 

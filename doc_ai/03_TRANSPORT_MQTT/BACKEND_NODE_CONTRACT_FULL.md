@@ -471,6 +471,9 @@ sig = HMAC_SHA256(node_secret, canonical_json(command_without_sig))
 
 Канонические статусы `command_response`: `ACK`, `DONE`, `ERROR`, `INVALID`, `BUSY`, `NO_EFFECT`, `TIMEOUT`.
 Статусы `ACCEPTED` и `FAILED` (вне канона) запрещены.
+HL принимает ответ на сохранённую команду `dose` только от её узла и канала.
+Повторный `DONE` с тем же `cmd_id` не означает дополнительную подачу.
+
 Статус `SEND_FAILED` фиксируется на backend-слое при ошибке публикации и не приходит от ноды как `command_response`.
 
 ## 11.4. Подтверждение fail-safe событий two-tank IRR

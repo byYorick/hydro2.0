@@ -101,6 +101,12 @@ class CommandGatewayRecovery:
             planner_step,
             existing.get("id"),
         )
+        receipt = stored_payload.get("_ae3_dose_receipt")
+        details = {}
+        if isinstance(receipt, Mapping):
+            details["_ae3_dose_receipt"] = receipt
+            if receipt.get("duration_ms"):
+                details["duration_ms"] = receipt["duration_ms"]
         payload_cmd_id = str(stored_payload.get("cmd_id") or "").strip() or None
         return {
             "ae_command_id": existing.get("id"),
@@ -110,7 +116,7 @@ class CommandGatewayRecovery:
             "external_id": existing.get("external_id"),
             "legacy_cmd_id": payload_cmd_id,
             "terminal_status": "DONE",
-            "response_details": {},
+            "response_details": details,
             "recovered": True,
         }
 
@@ -171,7 +177,7 @@ class CommandGatewayRecovery:
             legacy_row=legacy_row,
             now=now,
         )
-        response_details = _response_details_from_legacy_row(legacy_row) if outcome.terminal_status is not None else {}
+        response_details = _response_details_from_legacy_row(legacy_row, outcome.dose_receipt) if outcome.terminal_status is not None else {}
         return {
             "state": (
                 "waiting_command"

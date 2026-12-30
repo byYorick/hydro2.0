@@ -16,6 +16,7 @@ from ae3lite.application.services.correction_shared import _logger, _pid_entry_o
 from ae3lite.domain.entities.planned_command import PlannedCommand
 from ae3lite.domain.entities.workflow_state import CorrectionState
 from ae3lite.domain.errors import TaskExecutionError
+from ae3lite.domain.services.dose_receipt import with_dose_rate
 from ae3lite.infrastructure.metrics import (
     CORRECTION_ATTEMPT,
 )
@@ -83,6 +84,8 @@ class CorrectionDoseStages:
             runtime=self._ports.require_runtime_plan()(plan=plan), task=task, plan=plan
         )
         dose_context = self._ports.dose_accounting_context(task=task, plan=plan, corr=corr, pid_type="ec")
+        if not seq:
+            dose_context = with_dose_rate(dose_context, self._ports.ml_per_sec_for_actuator(actuators.get("ec")))
         execution = await self._ports.ec_dose_executor().execute(
             task=task,
             current_task=current_task,
@@ -281,17 +284,19 @@ class CorrectionDoseStages:
             failed_channel=corr.ph_channel,
             retry_cmd="dose",
         )
+        runtime = self._ports.require_runtime_plan()(plan=plan)
+        actuators = self._ports.resolve_actuators(runtime=runtime, task=task, plan=plan)
+        ph_actuator = actuators.get("ph_up") if corr.needs_ph_up else actuators.get("ph_down")
+        ml_per_sec = self._ports.ml_per_sec_for_actuator(ph_actuator)
         cmd = PlannedCommand(
             step_no=1,
             node_uid=corr.ph_node_uid,
             channel=corr.ph_channel,
             payload={
                 "cmd": "dose",
-                "_ae3_dose_context": self._ports.dose_accounting_context(
-                    task=task,
-                    plan=plan,
-                    corr=corr,
-                    pid_type="ph",
+                "_ae3_dose_context": with_dose_rate(
+                    self._ports.dose_accounting_context(task=task, plan=plan, corr=corr, pid_type="ph"),
+                    ml_per_sec,
                 ),
                 "params": {
                     "ml": corr.ph_amount_ml,
@@ -306,10 +311,6 @@ class CorrectionDoseStages:
         )
         current_task = result.get("task") or current_task
 
-        runtime = self._ports.require_runtime_plan()(plan=plan)
-        actuators = self._ports.resolve_actuators(runtime=runtime, task=task, plan=plan)
-        ph_actuator = actuators.get("ph_up") if corr.needs_ph_up else actuators.get("ph_down")
-        ml_per_sec = self._ports.ml_per_sec_for_actuator(ph_actuator)
         planned_ml = float(corr.ph_amount_ml or 0.0)
         planned_ms = int(corr.ph_duration_ms or 0)
         effective_ml, actual_duration_ms, _ = self._ports.resolve_dose_outcome(

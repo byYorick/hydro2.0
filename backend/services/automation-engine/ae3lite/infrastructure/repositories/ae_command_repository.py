@@ -220,12 +220,14 @@ class PgAeCommandRepository:
         terminal_at: Optional[datetime],
         last_error: Optional[str],
         now: datetime,
+        dose_receipt: Mapping[str, Any] | None = None,
     ) -> Optional[Mapping[str, Any]]:
         return await self._command_persistence_reconciliation.update_from_legacy(
             ae_command_id=ae_command_id,
             external_id=external_id,
             ack_received_at=ack_received_at,
             terminal_status=terminal_status,
+            dose_receipt=dose_receipt,
             terminal_at=terminal_at,
             last_error=last_error,
             now=now,

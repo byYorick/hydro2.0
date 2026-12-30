@@ -11,6 +11,7 @@ from ae3lite.application.dto.stage_outcome import StageOutcome
 from ae3lite.domain.entities.planned_command import PlannedCommand
 from ae3lite.domain.entities.workflow_state import CorrectionState
 from ae3lite.domain.errors import TaskExecutionError
+from ae3lite.domain.services.dose_receipt import with_dose_rate
 from ae3lite.domain.services.ec_batch_failure import first_failed_ec_index
 from ae3lite.infrastructure.metrics import IRRIGATION_EC_COMPONENT_DOSE
 
@@ -132,7 +133,9 @@ class CorrectionEcDoseExecutor:
                         channel=str(item["channel"]),
                         payload={
                             "cmd": "dose",
-                            "_ae3_dose_context": dose_context,
+                            "_ae3_dose_context": with_dose_rate(
+                                dose_context, self._calibration(actuators=actuators, item=item),
+                            ),
                             "params": {
                                 "ml": float(item["amount_ml"]),
                                 "duration_ms": int(item["duration_ms"]),
@@ -211,7 +214,9 @@ class CorrectionEcDoseExecutor:
                     channel=str(item["channel"]),
                     payload={
                         "cmd": "dose",
-                        "_ae3_dose_context": dose_context,
+                        "_ae3_dose_context": with_dose_rate(
+                            dose_context, self._calibration(actuators=actuators, item=item),
+                        ),
                         "params": {
                             "ml": float(item["amount_ml"]),
                             "duration_ms": int(item["duration_ms"]),

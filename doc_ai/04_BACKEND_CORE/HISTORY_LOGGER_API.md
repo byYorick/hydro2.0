@@ -182,6 +182,11 @@ Operator `FORCE_PH_CONTROL` / `FORCE_EC_CONTROL` / `FORCE_LIGHTING` / `FORCE_CLI
 
 #### Идемпотентность по `cmd_id` (контракт PR5)
 
+Для `dose` AE3 выполняет одну попытку HTTP. Обрыв после начала отправки требует
+сверки по `cmd_id`. Обработчик HL сверяет узел и канал ответа с сохранённой
+командой. Несовпадение остаётся в `mqtt_inbox` со статусом `uncertain`.
+Повтор одного `DONE` не создаёт вторую доставку статуса в Laravel.
+
 History-logger **идемпотентен по `cmd_id`** при повторной публикации (`history-logger/commands/lifecycle.py`, `REPUBLISH_ALLOWED_STATUSES`):
 - новая команда создаётся со статусом **`QUEUED`** (не `PENDING`);
 - если запись с тем же `cmd_id` уже существует и payload совпадает — повторный `POST /commands` **безопасен** (не создаёт вторую MQTT-публикацию для `SENT`/`ACK`/terminal);

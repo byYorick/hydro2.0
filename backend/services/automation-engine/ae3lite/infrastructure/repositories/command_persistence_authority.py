@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
-from ae3lite.domain.errors import CommandPublishError
+from ae3lite.domain.errors import CommandNotPublished, CommandPublishError
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,7 @@ class CommandPersistenceAuthority:
             async with conn.transaction():
                 current = await conn.fetchval(
                     """
-                    SELECT id FROM ae_tasks
+                    SELECT zone_id FROM ae_tasks
                     WHERE id = $1 AND claimed_by = $2 AND claim_generation = $3
                       AND status IN ('claimed', 'running', 'waiting_command')
                     FOR UPDATE
@@ -95,6 +95,22 @@ class CommandPersistenceAuthority:
                 )
                 if not owner or current is None:
                     raise CommandPublishError(f"claim_ownership_lost: task={task_id}")
+                # The locked active task serializes all sends for this zone. A new task
+                # or a different planner_step must not bypass an unresolved physical effect.
+                if reserved and await conn.fetchval(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM ae_commands c JOIN ae_tasks t ON t.id = c.task_id
+                        WHERE t.zone_id = $1 AND c.id <> $2
+                          AND lower(btrim(c.payload->>'cmd')) = 'dose'
+                          AND ((c.publish_status IN ('published_unconfirmed', 'accepted')
+                                AND c.terminal_status IS NULL)
+                               OR c.payload->'_ae3_dose_receipt'->>'basis' = 'unknown')
+                    )
+                    """,
+                    current, ae_command_id,
+                ):
+                    raise CommandNotPublished(f"dose_outcome_unknown: zone={current}")
                 changed = await conn.fetchval(
                     """
                     UPDATE ae_commands SET publish_status = $5, updated_at = NOW()

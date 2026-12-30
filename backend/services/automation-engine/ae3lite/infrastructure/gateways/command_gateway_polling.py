@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable, Mapping
 
 from ae3lite.domain.claim_fence import same_claim_token
 from ae3lite.domain.entities import PlannedCommand
 from ae3lite.domain.errors import TaskExecutionError
+from ae3lite.domain.services.dose_receipt import dose_receipt
 from ae3lite.domain.services.command_outcome import (
     NON_TERMINAL_STATUSES as _NON_TERMINAL_STATUSES,
 )
@@ -68,7 +69,9 @@ class CommandGatewayPolling:
 
     async def persist_command_outcome(self, *, ae_command, legacy_row, now):
         outcome = decode_command_outcome(legacy_row)
-        await self._ports.command_repository().update_from_legacy(
+        receipt = dose_receipt(ae_command, legacy_row, outcome.terminal_status)
+        stored = await self._ports.command_repository().update_from_legacy(
+            dose_receipt=receipt,
             ae_command_id=int(ae_command["id"]),
             external_id=str(legacy_row.get("id") or ae_command.get("external_id") or ""),
             ack_received_at=legacy_row.get("ack_at"),
@@ -77,7 +80,9 @@ class CommandGatewayPolling:
             last_error=outcome.last_error,
             now=now,
         )
-        return outcome
+        if stored is None and (receipt is not None or (ae_command.get("payload") or {}).get("_ae3_dose_receipt")):
+            raise TaskExecutionError("dose_receipt_conflict", f"dose_receipt_conflict: {ae_command['id']}")
+        return replace(outcome, dose_receipt=receipt) if receipt is not None else outcome
 
     async def apply_legacy_outcome(
         self,
@@ -102,7 +107,7 @@ class CommandGatewayPolling:
                 "cmd_id": cmd_id,
                 "response_details": {},
             }
-        response_details = _response_details_from_legacy_row(legacy_row)
+        response_details = _response_details_from_legacy_row(legacy_row, outcome.dose_receipt)
         if terminal_status == "DONE":
             COMMAND_TERMINAL.labels(terminal_status="DONE").inc()
             resumed_task = await self._ports.task_repository().resume_after_waiting_command(
@@ -265,7 +270,7 @@ class CommandGatewayPolling:
                 "external_id": str(legacy_row.get("id") or external_id or ""),
                 "legacy_cmd_id": cmd_id,
                 "terminal_status": legacy_status,
-                "response_details": _response_details_from_legacy_row(legacy_row),
+                "response_details": _response_details_from_legacy_row(legacy_row, outcome.dose_receipt),
             }
             if legacy_status == "DONE":
                 COMMAND_TERMINAL.labels(terminal_status="DONE").inc()

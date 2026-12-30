@@ -1171,6 +1171,11 @@ Persist: таблица `zone_prepare_baselines` + колонки `ae_tasks.corr
 | irrigation, `calcium` | dose target `T_ca`; full target остаётся terminal diagnostic goal | `target_ph` |
 | irrigation, `npk` | dose target `T_ca_mg_npk`; full target остаётся terminal diagnostic goal | `target_ph` |
 
+Цель и плановый объём не являются подтверждением подачи. При повторном
+входе после сбоя применяется сохранённый результат команды по
+[правилам учёта](CORRECTION_CYCLE_SPEC.md). Новая цель не снимает запрет
+при неизвестном результате дозирования.
+
 `build_dose_plan` / `is_within_tolerance` / `_targets_reached` используют
 **active pipeline step target** (`T_step`), не legacy `target_ec_prepare`.
 

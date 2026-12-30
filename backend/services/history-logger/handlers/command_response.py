@@ -317,9 +317,11 @@ async def _ensure_command_row_for_response(
         zone_id = existing_cmd[0].get("zone_id")
         cmd_name = existing_cmd[0].get("cmd")
         existing_status = str(existing_cmd[0].get("status") or "").strip().upper()
-        if cmd_name in {"enter_safe_mode", "exit_safe_mode"} and (
+        safe_mode = cmd_name in {"enter_safe_mode", "exit_safe_mode"}
+        if (safe_mode or cmd_name == "dose") and (
             not node_uid or node_uid != existing_cmd[0].get("node_uid")
-            or channel != "system" or existing_cmd[0].get("channel") != channel
+            or not channel or existing_cmd[0].get("channel") != channel
+            or (safe_mode and channel != "system")
         ):
             logger.warning(
                 "[COMMAND_RESPONSE] Target mismatch cmd_id=%s node_uid=%s channel=%s",

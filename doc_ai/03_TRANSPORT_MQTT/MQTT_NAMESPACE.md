@@ -150,6 +150,9 @@ hydro/{gh}/{zone}/{node}/{channel}/command_response
 
 Канонические `status`: `ACK`, `DONE`, `ERROR`, `INVALID`, `BUSY`, `NO_EFFECT`, `TIMEOUT`.  
 Статусы `ACCEPTED` и `FAILED` (вне канона) запрещены.
+Для ответа на `dose` значения `node` и `channel` должны совпадать с адресатом
+исходной команды. Один `cmd_id` не подтверждает совпадение адресата.
+
 Статус `SEND_FAILED` относится к backend/publish-layer и не публикуется нодой в MQTT `command_response`.
 
 ### 2.4. event

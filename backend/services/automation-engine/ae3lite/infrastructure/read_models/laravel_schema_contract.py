@@ -472,6 +472,8 @@ COMMANDS = Table(
         _col("failed_at", "timestamp"),
         _col("updated_at", "timestamp"),
         _col("created_at", "timestamp"),
+        _col("error_code", "text"),
+        _col("duration_ms", "integer"),
         _col("error_message", "text"),
     ),
 )

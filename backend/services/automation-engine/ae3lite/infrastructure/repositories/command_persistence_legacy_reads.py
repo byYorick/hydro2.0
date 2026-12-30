@@ -73,6 +73,7 @@ class CommandPersistenceLegacyReads:
                     c.failed_at,
                     c.updated_at,
                     c.created_at,
+                    c.error_code,
                     c.error_message,
                     c.duration_ms
                 FROM commands c
@@ -107,6 +108,7 @@ class CommandPersistenceLegacyReads:
                     c.failed_at,
                     c.updated_at,
                     c.created_at,
+                    c.error_code,
                     c.error_message,
                     c.duration_ms
                 FROM commands c

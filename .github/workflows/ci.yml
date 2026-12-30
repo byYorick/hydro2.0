@@ -163,6 +163,23 @@ jobs:
           PG_DB: hydro_test
           DB_DATABASE: hydro_test
         run: pytest -q -ra --timeout=120 --maxfail=1
+      - name: T20 dose recovery through HL and Laravel
+        env:
+          APP_ENV: testing
+          PG_HOST: 127.0.0.1
+          PG_PORT: '5432'
+          PG_USER: hydro
+          PG_PASS: hydro
+          PG_DB: hydro_test
+        run: |
+          pip install -r backend/services/history-logger/requirements.txt
+          T20_EVIDENCE_FILE="$RUNNER_TEMP/t20.json" python tools/ci/test_dose_recovery.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t20-dose-recovery
+          path: ${{ runner.temp }}/t20.json
+          if-no-files-found: error
+          retention-days: 7
 
   build-and-test:
     # Playwright 1.56.1 supports Ubuntu24.04; ubuntu-latest now resolves to26.04.

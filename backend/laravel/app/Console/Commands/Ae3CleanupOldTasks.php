@@ -39,6 +39,17 @@ class Ae3CleanupOldTasks extends Command
         $tasksDeleted = DB::table('ae_tasks')
             ->whereIn('status', self::TERMINAL_TASK_STATUSES)
             ->where('updated_at', '<', $cutoff)
+            // Deleting a task cascades to its commands. Never erase a dose interlock.
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')->from('ae_commands as c')
+                    ->whereColumn('c.task_id', 'ae_tasks.id')
+                    ->whereRaw("lower(btrim(c.payload->>'cmd')) = 'dose'")
+                    ->whereRaw("((c.publish_status IN ('published_unconfirmed', 'accepted')
+                        AND c.terminal_status IS NULL)
+                        OR c.payload->'_ae3_dose_receipt'->>'basis' = 'unknown'
+                        OR (c.terminal_status = 'DONE'
+                            AND c.payload->>'_ae3_dose_accounted' IS DISTINCT FROM 'true'))");
+            })
             ->delete();
 
         $intentsDeleted = DB::table('zone_automation_intents')

@@ -294,3 +294,26 @@ async def test_kill_and_resume_persistent_session(site, point, kind, capsys):
         if broker.returncode is None:
             broker.terminate()
         await broker.wait()
+
+
+@pytest.mark.asyncio
+async def test_late_dose_done_is_delivered_once_only_for_its_target(site, monkeypatch):
+    await site.pool.execute(
+        """INSERT INTO commands(zone_id,node_id,cmd_id,cmd,channel,params,status,created_at,updated_at)
+           VALUES ($1,$2,$3,'dose','pump_acid','{}','SENT',NOW(),NOW())""",
+        site.zone, site.node, site.cmd,
+    )
+    send = AsyncMock(return_value=SimpleNamespace(delivered=True, queued=False, dropped=False))
+    monkeypatch.setattr(command_response, "deliver_status_to_laravel", send)
+    monkeypatch.setattr(command_response, "record_simulation_event", AsyncMock())
+    monkeypatch.setattr(command_response.chain_webhook, "emit_execution_step", AsyncMock())
+    topic = site.prefix + "pump_acid/command_response"
+    message = _response(site, "DONE")
+    await inbox.receive(topic.replace(site.uid, "nd-other"), message)
+    await inbox.receive(topic.replace("pump_acid", "pump_base"), message)
+    send.assert_not_awaited()
+    await asyncio.gather(inbox.receive(topic, message), inbox.receive(topic, message))
+    send.assert_awaited_once()
+    assert await site.pool.fetchval(
+        "SELECT duplicates FROM mqtt_inbox WHERE cmd_id=$1 AND outcome='queued'", site.cmd,
+    ) == 1

@@ -1417,7 +1417,7 @@ async def test_recover_waiting_command_done_resume_cas_miss_raises() -> None:
 
 @pytest.mark.asyncio
 async def test_reconcile_terminal_task_command_persists_done_without_resuming_task() -> None:
-    command_repo = _FakeCommandRepo(legacy_row={**_DONE_ROW, "duration_ms": 1750})
+    command_repo = _FakeCommandRepo(legacy_row={**_DONE_ROW, "cmd_id": "ae3-t1-z1-s77", "duration_ms": 1750})
     terminal_task = _make_task(status="completed")
     task_repo = _FakeTaskRepo(current_task=terminal_task)
     gateway = _make_gw(command_repo=command_repo, task_repo=task_repo)
@@ -1442,6 +1442,9 @@ async def test_reconcile_terminal_task_command_persists_done_without_resuming_ta
     assert result["legacy_status"] == "DONE"
     assert result["response_details"]["duration_ms"] == 1750
     assert len(command_repo.updated) == 1
+    receipt = command_repo.updated[0]["dose_receipt"]
+    assert receipt["basis"] == "planned_ratio"
+    assert receipt["volume_ml"] == 1.75
 
 
 @pytest.mark.asyncio

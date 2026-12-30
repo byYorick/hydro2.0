@@ -29,6 +29,7 @@ class CommandPersistenceReconciliation:
         terminal_at: Optional[datetime],
         last_error: Optional[str],
         now: datetime,
+        dose_receipt: Mapping[str, Any] | None = None,
     ) -> Optional[Mapping[str, Any]]:
         pool = await self._ports.global_get_pool()
         normalized_ack_received_at = self._ports.normalize_timestamp(ack_received_at)
@@ -47,8 +48,18 @@ class CommandPersistenceReconciliation:
                     terminal_status = COALESCE($4, terminal_status),
                     terminal_at = COALESCE($5, terminal_at),
                     last_error = COALESCE($6, last_error),
-                    updated_at = $7
+                    updated_at = $7,
+                    payload = CASE WHEN $8::jsonb IS NULL THEN payload
+                        ELSE jsonb_set(payload, '{_ae3_dose_receipt}', $8::jsonb, true) END
                 WHERE id = $1
+                  AND (NOT (payload ? '_ae3_dose_receipt')
+                       OR (payload->'_ae3_dose_receipt' = $8::jsonb
+                           AND terminal_status = $4 AND external_id = $2))
+                  AND ($8::jsonb IS NULL OR (
+                       (external_id IS NULL OR external_id = $2)
+                       AND (terminal_status IS NULL OR terminal_status = $4)
+                       AND (payload->>'cmd_id' IS NULL OR payload->>'cmd_id' = $8::jsonb->>'cmd_id')
+                  ))
                 RETURNING *
                 """,
                 ae_command_id,
@@ -58,6 +69,7 @@ class CommandPersistenceReconciliation:
                 normalized_terminal_at,
                 last_error,
                 normalized_now,
+                dose_receipt,
             )
         return dict(row) if row is not None else None
 

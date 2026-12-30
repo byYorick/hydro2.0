@@ -16,6 +16,7 @@ class CommandOutcome:
     terminal_status: str | None
     terminal_at: datetime | None
     last_error: str | None
+    dose_receipt: Mapping[str, Any] | None = None
 
 
 def decode_command_outcome(row: Mapping[str, Any]) -> CommandOutcome:
@@ -25,17 +26,24 @@ def decode_command_outcome(row: Mapping[str, Any]) -> CommandOutcome:
     if status not in NON_TERMINAL_STATUSES | TERMINAL_STATUSES:
         raise TaskExecutionError("ae3_unsupported_legacy_status", f"Неподдерживаемый legacy status={status or 'empty'}")
     terminal = status if status in TERMINAL_STATUSES else None
+    terminal_at = row.get("failed_at") or row.get("ack_at") or row.get("updated_at") or row.get("sent_at") or row.get("created_at")
+    if terminal == "DONE" and row.get("cmd") == "dose":
+        terminal_at = row.get("updated_at") or terminal_at
     return CommandOutcome(
         status=status,
         terminal_status=terminal,
-        terminal_at=(row.get("failed_at") or row.get("ack_at") or row.get("updated_at") or row.get("sent_at") or row.get("created_at")),
+        terminal_at=terminal_at,
         last_error=None if terminal in {None, "DONE"} else str(row.get("error_message") or status),
     )
 
 
-def response_details_from_legacy_row(legacy_row: Mapping[str, Any]) -> dict[str, Any]:
+def response_details_from_legacy_row(
+    legacy_row: Mapping[str, Any], receipt: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Собрать dose feedback из legacy ``commands`` (duration_ms + params)."""
     details: dict[str, Any] = {}
+    if receipt is not None:
+        details["_ae3_dose_receipt"] = receipt
     raw_duration = legacy_row.get("duration_ms")
     if raw_duration is not None:
         try:

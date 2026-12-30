@@ -98,7 +98,7 @@ async def test_sequential_call_dispatches_only_resume_component_and_preserves_up
     assert (command.step_no, command.node_uid) == (selected_index + 1, SEQ[selected_index]['node_uid'])
     assert command.payload == dict(
         cmd='dose',
-        _ae3_dose_context=args['dose_context'],
+        _ae3_dose_context=dict(args['dose_context'], ml_per_sec=1.0),
         params=dict(ml=float(SEQ[selected_index]['amount_ml']), duration_ms=SEQ[selected_index]['duration_ms']),
     )
     assert isinstance(result, StageOutcome)
@@ -154,7 +154,7 @@ async def test_logical_parallel_submits_one_ordered_batch_and_keeps_reconciled_t
     commands = dispatch.await_args.kwargs['commands']
     assert [(c.step_no, c.node_uid) for c in commands] == [(i + 1, row['node_uid']) for i, row in enumerate(SEQ)]
     assert dispatch.await_count == 1
-    assert all(c.payload['_ae3_dose_context'] == args['dose_context'] for c in commands)
+    assert all(c.payload['_ae3_dose_context'] == dict(args['dose_context'], ml_per_sec=1.0) for c in commands)
 
 
 @pytest.mark.asyncio
@@ -256,7 +256,8 @@ async def test_shared_executor_keeps_concurrent_task_contexts_separate():
         timeout=1,
     )
     assert [(r.task.id, r.correction.ec_amount_ml) for r in results] == [(1, 6), (2, 4)]
-    assert seen == {1: first['dose_context'], 2: second['dose_context']}
+    assert seen == {1: dict(first['dose_context'], ml_per_sec=1.0), 2: dict(second['dose_context'], ml_per_sec=1.0)}
+    assert 'ml_per_sec' not in first['dose_context'] and 'ml_per_sec' not in second['dose_context']
 
 
 @pytest.mark.parametrize(
