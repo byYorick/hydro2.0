@@ -331,3 +331,23 @@ async def test_half_open_4xx_does_not_block_later_valid_commands() -> None:
     finally:
         await client.aclose()
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["timeout", "transport", "server"])
+async def test_dose_has_no_http_retry_after_ambiguous_result(failure: str) -> None:
+    calls = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("response lost", request=request)
+        if failure == "transport":
+            raise httpx.ReadError("connection lost", request=request)
+        return httpx.Response(503, json={"message": "hl_circuit_open"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        hl = HistoryLoggerClient(client=client, max_retries=2, retry_backoff_sec=0)
+        with pytest.raises(CommandPublishError):
+            await hl.publish(**dict(_publish_kwargs(), cmd="dose", params={"ml": 1}, cmd_id="dose-1"))
+    assert len(calls) == 1

@@ -204,6 +204,18 @@ class CommandPublishError(Ae3LiteError):
     """Выбрасывается, когда AE3-Lite не может безопасно опубликовать planned command."""
 
 
+class CommandAllocationLost(CommandPublishError):
+    """Задача больше не доступна для создания команды."""
+
+
+class CommandNotPublished(CommandPublishError):
+    """Клиент подтвердил, что запрос ещё не отправлялся."""
+
+
+class CommandOutcomeUnknown(CommandPublishError):
+    """Запрос мог дойти до HL. Нужна сверка по cmd_id."""
+
+
 class StartupRecoveryError(Ae3LiteError):
     """Выбрасывается, когда AE3-Lite не может безопасно восстановить in-flight состояние после старта."""
 

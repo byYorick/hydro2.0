@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -9,8 +10,8 @@ from uuid import uuid4
 import pytest
 
 from ae3lite.domain.entities import PlannedCommand
-from ae3lite.domain.errors import CommandPublishError
-from ae3lite.infrastructure.gateways.command_publish_pipeline import build_planner_step
+from ae3lite.domain.errors import CommandNotPublished, CommandOutcomeUnknown, CommandPublishError
+from ae3lite.infrastructure.gateways.command_publish_pipeline import CommandPublishPipeline, build_planner_step
 from ae3lite.infrastructure.gateways.sequential_command_gateway import SequentialCommandGateway
 from ae3lite.infrastructure.repositories import PgAeCommandRepository, PgAutomationTaskRepository
 from common.db import execute, fetch
@@ -79,14 +80,15 @@ class _RecordingHistoryLogger:
 
 
 class _FailOnceHistoryLogger(_RecordingHistoryLogger):
-    def __init__(self) -> None:
+    def __init__(self, message: str) -> None:
+        self.message = message
         super().__init__()
         self.attempt = 0
 
     async def publish(self, **kwargs) -> str:
         self.attempt += 1
         if self.attempt == 1:
-            raise CommandPublishError("ReadTimeout: request to history-logger timed out")
+            raise CommandPublishError(self.message)
         return await super().publish(**kwargs)
 
 
@@ -98,7 +100,7 @@ class _CircuitOpenThenOkHistoryLogger(_RecordingHistoryLogger):
     async def publish(self, **kwargs) -> str:
         self.attempt += 1
         if self.attempt == 1:
-            raise CommandPublishError("hl_circuit_open")
+            raise CommandNotPublished("hl_circuit_open")
         return await super().publish(**kwargs)
 
 
@@ -149,12 +151,13 @@ def _mock_task(task_id: int, zone_id: int):
 
 
 @pytest.mark.asyncio
-async def test_retry_after_ambiguous_publish_error_reuses_same_cmd_id() -> None:
+@pytest.mark.parametrize("message", ["ReadTimeout", "hl_circuit_open", "claim_ownership_lost"])
+async def test_ambiguous_dose_without_legacy_row_cannot_be_resent(message: str) -> None:
     prefix = f"ae3-cmd-idem-{uuid4().hex}"
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     command_repo = PgAeCommandRepository()
     task_repo = PgAutomationTaskRepository()
-    hl = _FailOnceHistoryLogger()
+    hl = _FailOnceHistoryLogger(message)
     planner_step = "solution_fill_check:0"
 
     try:
@@ -187,32 +190,27 @@ async def test_retry_after_ambiguous_publish_error_reuses_same_cmd_id() -> None:
             command_poll_margin_sec=0.0,
         )
 
-        with pytest.raises(CommandPublishError, match="ReadTimeout"):
+        with pytest.raises(CommandOutcomeUnknown, match=message):
             await gateway._publish_pipeline.publish(task=task, command=command, now=now, planner_step=planner_step)
 
         failed_row = await command_repo.get_by_task_step(task_id=task_id, step_no=1)
         assert failed_row is not None
         assert failed_row["publish_status"] == "published_unconfirmed"
 
-        second = await gateway._publish_pipeline.publish(task=task, command=command, now=now, planner_step=planner_step)
-
-        assert second.cmd_id_reused is True
-        assert len(hl.calls) == 1
-        assert hl.calls[0]["cmd_id"] == second.cmd_id
-
-        rows = await fetch(
-            "SELECT id, cmd_id FROM commands WHERE cmd_id = $1",
-            second.cmd_id,
-        )
-        assert len(rows) <= 1
-
-        ae_rows = await fetch(
-            "SELECT id, step_no, planner_step, publish_status FROM ae_commands WHERE task_id = $1 ORDER BY step_no",
-            task_id,
-        )
-        assert len(ae_rows) == 1
-        assert int(ae_rows[0]["step_no"]) == int(second.step_no)
-        assert ae_rows[0]["planner_step"] == planner_step
+        # Restart and change owner. No commands row exists, even after the lookup retries.
+        await execute("UPDATE ae_tasks SET claimed_by='worker-b', claim_generation=1 WHERE id=$1", task_id)
+        task.claimed_by, task.claim_generation = "worker-b", 1
+        restarted = CommandPublishPipeline(command_repository=PgAeCommandRepository(), history_logger_client=hl)
+        with pytest.raises(CommandOutcomeUnknown, match="dose_outcome_unknown"):
+            await restarted.publish(task=task, command=command, now=now, planner_step=planner_step)
+        with pytest.raises(CommandOutcomeUnknown, match="dose_outcome_unknown"):
+            await restarted.redrive_existing(task=task, ae_command=failed_row, command=command, now=now)
+        assert hl.attempt == 1
+        assert not hl.calls
+        rows = await fetch("SELECT * FROM ae_commands WHERE task_id=$1", task_id)
+        assert len(rows) == 1
+        assert rows[0]["payload"]["cmd_id"] == failed_row["payload"]["cmd_id"]
+        assert rows[0]["publish_status"] == "published_unconfirmed"
     finally:
         await _cleanup(prefix)
 
@@ -428,7 +426,6 @@ async def test_retry_rejects_changed_effect_without_mutating_intent(publish_stat
             await repo.allocate_and_create_pending(**args)
         after = await repo.get_by_task_step(task_id=task_id, step_no=first[1])
         assert dict(before) == dict(after)
-        from ae3lite.infrastructure.gateways.command_publish_pipeline import CommandPublishPipeline
         pipeline = CommandPublishPipeline(command_repository=repo, history_logger_client=hl)
         command = PlannedCommand(step_no=1, node_uid=args["node_uid"], channel=args["channel"], payload=args["payload"])
         with pytest.raises(CommandPublishError, match="command_identity_conflict"):
@@ -458,7 +455,6 @@ async def test_claim_loss_between_allocation_and_http_prevents_publish():
         gh = await _insert_greenhouse(prefix)
         zone = await _insert_zone(prefix, greenhouse_id=gh)
         task_id = await _insert_task(zone, prefix=prefix, task_status="running", now=now)
-        from ae3lite.infrastructure.gateways.command_publish_pipeline import CommandPublishPipeline
         pipeline = CommandPublishPipeline(command_repository=TransferBeforePublish(), history_logger_client=hl)
         command = PlannedCommand(step_no=1, node_uid="nd-a", channel="pump_main", payload={"cmd": "dose", "params": {"ml": 1}})
         with pytest.raises(CommandPublishError, match="claim_ownership_lost"):
@@ -495,7 +491,6 @@ async def test_deadline_checked_at_dispatch_not_batch_start(safety_stop):
     from datetime import timedelta
     from types import SimpleNamespace
     from ae3lite.domain.errors import TaskExecutionError
-    from ae3lite.infrastructure.gateways.command_publish_pipeline import CommandPublishPipeline
 
     batch_start = datetime(2026, 10, 4)
     task = SimpleNamespace(id=1, zone_id=2, claimed_by="worker", claim_generation=3,
@@ -535,3 +530,52 @@ async def test_replayed_done_does_not_adopt_newer_running_claim():
     with pytest.raises(TaskExecutionError):
         await gateway._apply_legacy_outcome(task=task, ae_command={"id": 9},
             legacy_row={"id": 10, "status": "DONE"}, now=datetime(2026, 10, 4))
+
+
+@pytest.mark.asyncio
+async def test_crash_during_dose_blocks_stale_send_and_links_late_result() -> None:
+    prefix = f"ae3-dose-crash-{uuid4().hex}"
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    repo = PgAeCommandRepository()
+    hl = AsyncMock()
+    hl.publish.side_effect = asyncio.CancelledError()
+    try:
+        gh = await _insert_greenhouse(prefix)
+        zone = await _insert_zone(prefix, greenhouse_id=gh)
+        await _insert_fresh_solution_level(gh, zone)
+        task_id = await _insert_task(zone, prefix=prefix, task_status="running", now=now)
+        task = _mock_task(task_id, zone)
+        command = PlannedCommand(
+            step_no=1, node_uid="nd-pump-1", channel="pump_main",
+            payload={"cmd": "dose", "params": {"ml": 1.0, "duration_ms": 1000}},
+        )
+        pipeline = CommandPublishPipeline(command_repository=repo, history_logger_client=hl)
+        with pytest.raises(asyncio.CancelledError):
+            await pipeline.publish(task=task, command=command, now=now, planner_step="dose:1")
+        row = await repo.get_by_task_step(task_id=task_id, step_no=1)
+        assert row["publish_status"] == "published_unconfirmed"
+        cmd_id = hl.publish.await_args.kwargs["cmd_id"]
+        args = dict(task_id=task_id, owner="worker-a", claim_generation=0,
+                    ae_command_id=row["id"], cmd_id=cmd_id, reserved=True)
+        with pytest.raises(CommandPublishError, match="dose_reservation_conflict"):
+            await repo.set_dose_reservation(**args)
+        await execute("UPDATE ae_tasks SET claim_generation=1 WHERE id=$1", task_id)
+        with pytest.raises(CommandPublishError, match="claim_ownership_lost"):
+            await repo.set_dose_reservation(**dict(args, reserved=False))
+
+        task.claim_generation = 1
+        restarted = CommandPublishPipeline(command_repository=PgAeCommandRepository(), history_logger_client=hl)
+        # Simulate the late HL row, without issuing another request.
+        await execute(
+            """
+            INSERT INTO commands (zone_id, channel, cmd, params, status, cmd_id, source, created_at, updated_at)
+            VALUES ($1, 'pump_main', 'dose', $2::jsonb, 'DONE', $3, 'automation-engine', NOW(), NOW())
+            """,
+            zone, command.payload["params"], cmd_id,
+        )
+        result = await restarted.redrive_existing(task=task, ae_command=row, command=command, now=now)
+        assert result.external_id and result.cmd_id == cmd_id
+        assert hl.publish.await_count == 1
+        assert (await repo.get_by_task_step(task_id=task_id, step_no=1))["publish_status"] == "accepted"
+    finally:
+        await _cleanup(prefix)

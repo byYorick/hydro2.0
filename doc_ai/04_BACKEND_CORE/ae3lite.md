@@ -435,7 +435,7 @@ Terminal:
 
 ### 4.4 Runtime hardening
 
-1. `HistoryLoggerClient` в `v1` может сделать ровно один дополнительный HTTP retry только для transient transport error или `HTTP 5xx`, затем runtime обязан fail-closed.
+1. Для `dose` клиент `HistoryLoggerClient` выполняет один HTTP-запрос без повтора при тайм-ауте, обрыве связи или `HTTP 5xx`. Для остальных команд при временной ошибке транспорта или `HTTP 5xx` по умолчанию разрешена одна дополнительная попытка.
 2. Polling ожидания terminal статуса команды должен быть bounded: старт от `AE_RECONCILE_POLL_INTERVAL_SEC`, backoff `x1.5`, верхняя граница `5s`.
 3. `scheduler_intent_terminal` `LISTEN/NOTIFY` используется как fast-path для `worker.kick()`, но не заменяет canonical DB state и обязательный polling fallback.
 4. `ae_zone_event` `LISTEN/NOTIFY` используется как fast-path только для node runtime events (`LEVEL_SWITCH_CHANGED`, `storage_state/event` и связанных aggregate событий).
@@ -1494,6 +1494,21 @@ claim той же task, и от завершённой предыдущей task
 Повтор `pending`/`published_unconfirmed` с тем же `planner_step` сохраняет
 `node_uid`, `channel`, `cmd`, `params` и прежний `cmd_id`. Их несовпадение вызывает
 `command_identity_conflict` до обращения к HL; старая строка не переписывается.
+Для `dose` перед HTTP отдельная короткая транзакция блокирует строку задачи,
+сверяет владельца, поколение, статус и идентификатор команды и переводит
+`pending` в `published_unconfirmed`. Параллельная попытка по той же строке
+теряет право на отправку. Только явный локальный отказ клиента до запроса
+(`CommandNotPublished`) допускает возврат в `pending` с тем же владельцем
+и поколением. Текст ответа HL такого права не даёт.
+
+Если процесс остановился после фиксации, даже до отправки, статус останется
+неопределённым. При повторном входе и восстановлении AE3 ищет запись
+`commands` по `cmd_id`. При её отсутствии выдаётся `dose_outcome_unknown`
+без нового POST. При наличии фиксируется связь с записью HL. Статус
+`accepted` означает наличие этой связи. Для подтверждения физического
+исполнения требуется `DONE`. Защита действует в пределах одной строки
+`ae_commands`. Блокировка строки задачи отпускается до HTTP.
+
 Новый осознанный импульс использует новую identity. При replay используется тот же
 разбор terminal outcome, что и при обычном исполнении: `ACK` остаётся ожиданием,
 успех mutating-команды — только `DONE`.

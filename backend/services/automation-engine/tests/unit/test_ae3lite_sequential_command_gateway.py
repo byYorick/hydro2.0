@@ -83,6 +83,9 @@ def _dose(*, channel="pump_acid", duration_ms=2000, step_no=1):
 
 
 class _FakeCommandRepo:
+    async def set_dose_reservation(self, **kwargs):
+        return None
+
     async def assert_publish_authority(self, **kwargs):
         return None
 

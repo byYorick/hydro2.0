@@ -11,7 +11,7 @@ from typing import Any, Callable, Mapping, Optional
 
 import httpx
 
-from ae3lite.domain.errors import CommandPublishError
+from ae3lite.domain.errors import CommandNotPublished, CommandPublishError
 from ae3lite.infrastructure.clients.hl_metrics import (
     HL_BREAKER_STATE,
     HL_REQUEST_DURATION,
@@ -55,11 +55,11 @@ class _HlCircuitBreaker:
                 HL_BREAKER_STATE.set(_BREAKER_HALF_OPEN)
             else:
                 HL_REQUEST_ERRORS.labels(kind="circuit_open").inc()
-                raise CommandPublishError("hl_circuit_open")
+                raise CommandNotPublished("hl_circuit_open")
 
         if self._state == _BREAKER_HALF_OPEN and self._half_open_probe_in_flight:
             HL_REQUEST_ERRORS.labels(kind="circuit_open").inc()
-            raise CommandPublishError("hl_circuit_open")
+            raise CommandNotPublished("hl_circuit_open")
 
         if self._state == _BREAKER_HALF_OPEN:
             self._half_open_probe_in_flight = True
@@ -187,6 +187,8 @@ class HistoryLoggerClient:
         headers: Mapping[str, str],
     ) -> httpx.Response:
         self._breaker.before_call()
+        # A lost response may follow a physical dose. Only reconcile by cmd_id.
+        max_retries = 0 if str(payload.get("cmd")).strip().lower() == "dose" else self._max_retries
         attempt = 0
         while True:
             started_at = time.monotonic()
@@ -194,7 +196,7 @@ class HistoryLoggerClient:
                 response = await self._post(path, payload, headers)
             except httpx.TimeoutException as exc:
                 HL_REQUEST_DURATION.labels(path=path).observe(time.monotonic() - started_at)
-                if attempt >= self._max_retries:
+                if attempt >= max_retries:
                     HL_REQUEST_ERRORS.labels(kind="timeout").inc()
                     self._breaker.record_failure()
                     raise CommandPublishError(
@@ -205,7 +207,7 @@ class HistoryLoggerClient:
                 continue
             except httpx.RequestError as exc:
                 HL_REQUEST_DURATION.labels(path=path).observe(time.monotonic() - started_at)
-                if attempt >= self._max_retries:
+                if attempt >= max_retries:
                     HL_REQUEST_ERRORS.labels(kind="transport").inc()
                     self._breaker.record_failure()
                     raise CommandPublishError(
@@ -226,7 +228,7 @@ class HistoryLoggerClient:
                 self._breaker.record_non_retryable_response()
                 return response
 
-            if attempt >= self._max_retries:
+            if attempt >= max_retries:
                 HL_REQUEST_ERRORS.labels(kind="5xx").inc()
                 self._breaker.record_failure()
                 return response

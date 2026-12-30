@@ -9,7 +9,13 @@ from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable, Mapping
 
 from ae3lite.domain.entities import PlannedCommand
-from ae3lite.domain.errors import CommandPublishError, TaskExecutionError, TaskTerminalStateReached
+from ae3lite.domain.errors import (
+    CommandAllocationLost,
+    CommandOutcomeUnknown,
+    CommandPublishError,
+    TaskExecutionError,
+    TaskTerminalStateReached,
+)
 from ae3lite.infrastructure.gateways.command_gateway_shared import logger
 from ae3lite.infrastructure.gateways.command_publish_pipeline import (
     compute_poll_timeout_sec,
@@ -102,7 +108,7 @@ class CommandGatewayCommandExecution:
         except TaskExecutionError:
             raise
         except CommandPublishError as exc:
-            if "исчезла" in str(exc).lower():
+            if isinstance(exc, CommandAllocationLost):
                 logger.info(
                     "AE3 command publish: task row missing during allocate "
                     "(likely concurrent cleanup) task_id=%s zone_id=%s",
@@ -294,7 +300,7 @@ class CommandGatewayCommandExecution:
                 cmd_name = ""
         COMMAND_DISPATCH_FAILED.labels(
             stage=planned.channel or "unknown",
-            error_type=error_type,
+            error_type=CommandPublishError.__name__ if isinstance(exc, CommandPublishError) else error_type,
         ).inc()
         self._ports.global_send_service_log(
             service="automation-engine",
@@ -313,7 +319,7 @@ class CommandGatewayCommandExecution:
                 "error_message": normalized_error,
             },
         )
-        if ae_command_id is not None:
+        if ae_command_id is not None and not isinstance(exc, CommandOutcomeUnknown):
             try:
                 await self._ports.command_repository().mark_publish_failed(
                     ae_command_id=ae_command_id, last_error=normalized_error, now=now

@@ -119,6 +119,12 @@ class PgAeCommandRepository:
             task_id=task_id, owner=owner, claim_generation=claim_generation, payload=payload
         )
 
+    async def set_dose_reservation(self, *, task_id, owner, claim_generation, ae_command_id, cmd_id, reserved):
+        await self._command_persistence_authority.set_dose_reservation(
+            task_id=task_id, owner=owner, claim_generation=claim_generation,
+            ae_command_id=ae_command_id, cmd_id=cmd_id, reserved=reserved,
+        )
+
     async def create_pending(
         self,
         *,

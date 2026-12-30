@@ -75,3 +75,37 @@ class CommandPersistenceAuthority:
                 payload=payload,
             ):
                 raise CommandPublishError(f"claim_ownership_lost: task={task_id}")
+
+    async def set_dose_reservation(
+        self, *, task_id: int, owner: str, claim_generation: int, ae_command_id: int,
+        cmd_id: str, reserved: bool,
+    ) -> None:
+        """Commit before HTTP. Only an explicit pre-send refusal can release the reservation."""
+        pool = await self._ports.global_get_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                current = await conn.fetchval(
+                    """
+                    SELECT id FROM ae_tasks
+                    WHERE id = $1 AND claimed_by = $2 AND claim_generation = $3
+                      AND status IN ('claimed', 'running', 'waiting_command')
+                    FOR UPDATE
+                    """,
+                    task_id, owner, claim_generation,
+                )
+                if not owner or current is None:
+                    raise CommandPublishError(f"claim_ownership_lost: task={task_id}")
+                changed = await conn.fetchval(
+                    """
+                    UPDATE ae_commands SET publish_status = $5, updated_at = NOW()
+                    WHERE id = $1 AND task_id = $2 AND payload->>'cmd_id' = $3
+                      AND lower(btrim(payload->>'cmd')) = 'dose'
+                      AND publish_status = $4 AND external_id IS NULL AND terminal_status IS NULL
+                    RETURNING id
+                    """,
+                    ae_command_id, task_id, cmd_id,
+                    "pending" if reserved else "published_unconfirmed",
+                    "published_unconfirmed" if reserved else "pending",
+                )
+                if changed is None:
+                    raise CommandPublishError(f"dose_reservation_conflict: ae_command={ae_command_id}")

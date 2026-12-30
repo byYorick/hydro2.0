@@ -13,7 +13,13 @@ from common.utils.time import utcnow_naive
 from ae3lite.application.services.dry_run_guard import guard_pump_start
 from ae3lite.domain.entities import PlannedCommand
 from ae3lite.domain.claim_fence import claim_generation, claim_owner
-from ae3lite.domain.errors import CommandPublishError, TaskExecutionError
+from ae3lite.domain.errors import (
+    CommandAllocationLost,
+    CommandNotPublished,
+    CommandOutcomeUnknown,
+    CommandPublishError,
+    TaskExecutionError,
+)
 from ae3lite.domain.task_deadline import ensure_overall_deadline_active
 from ae3lite.infrastructure.metrics import (
     COMMAND_CMD_ID_REUSED,
@@ -27,41 +33,6 @@ logger = logging.getLogger(__name__)
 _LEGACY_RESOLVE_ATTEMPTS = 3
 _LEGACY_RESOLVE_DELAY_SEC = 0.05
 _AE3_FAIL_SAFE_KEY = "_ae3_fail_safe"
-
-_DEFINITE_NOT_PUBLISHED_MARKERS = (
-    "hl_circuit_open",
-    "claim_ownership_lost",
-    "command_identity_conflict",
-    "не удалось определить greenhouse_uid",
-    "plannedcommand должен содержать",
-    "исчезла во время вставки",
-)
-_AMBIGUOUS_PUBLISH_MARKERS = (
-    "timeout",
-    "readtimeout",
-    "connecttimeout",
-    "connection",
-    "transport",
-    "temporary_unavailable",
-    "http 5",
-    "published_but_status",
-    "некорректный json",
-    "не содержит data.command_id",
-)
-
-
-def is_publish_outcome_unknown(exc: Exception) -> bool:
-    """True when HL may have accepted the command despite the transport-layer error."""
-    message = str(exc).strip().lower() or type(exc).__name__.lower()
-    for marker in _DEFINITE_NOT_PUBLISHED_MARKERS:
-        if marker in message:
-            return False
-    for marker in _AMBIGUOUS_PUBLISH_MARKERS:
-        if marker in message:
-            return True
-    if isinstance(exc, CommandPublishError):
-        return True
-    return True
 
 
 def build_cmd_id(*, task_id: int, zone_id: int, step_no: int) -> str:
@@ -221,7 +192,7 @@ class CommandPublishPipeline:
             planner_step=resolved_planner_step,
         )
         if allocated is None:
-            raise CommandPublishError(
+            raise CommandAllocationLost(
                 f"Задача {task.id} исчезла во время вставки в ae_commands (вероятен конкурентный cleanup)",
             )
         ae_command_id, step_no, cmd_id, cmd_id_reused, publish_status = allocated
@@ -234,6 +205,8 @@ class CommandPublishPipeline:
                 zone_id=int(task.zone_id),
                 cmd_id=cmd_id,
             )
+            if prelinked_legacy_id is None and cmd_name.lower() == "dose":
+                raise CommandOutcomeUnknown(f"dose_outcome_unknown: cmd_id={cmd_id}")
             skip_hl_publish = prelinked_legacy_id is not None
         published_cmd_id = cmd_id
 
@@ -262,7 +235,9 @@ class CommandPublishPipeline:
                     ),
                 )
                 _dispatch_start = time.monotonic()
-                published_cmd_id = await self._history_logger_client.publish(
+                published_cmd_id = await self._send_to_hl(
+                    task=task,
+                    ae_command_id=ae_command_id,
                     greenhouse_uid=greenhouse_uid,
                     zone_id=task.zone_id,
                     node_uid=command.node_uid,
@@ -281,7 +256,7 @@ class CommandPublishPipeline:
                 ae_command_id=ae_command_id,
                 last_error=normalized_error,
                 now=now,
-                outcome_unknown=is_publish_outcome_unknown(exc),
+                outcome_unknown=isinstance(exc, CommandOutcomeUnknown),
             )
             if isinstance(exc, CommandPublishError):
                 raise
@@ -378,6 +353,8 @@ class CommandPublishPipeline:
                 zone_id=int(task.zone_id),
                 cmd_id=cmd_id,
             )
+            if prelinked_legacy_id is None and cmd_name.lower() == "dose":
+                raise CommandOutcomeUnknown(f"dose_outcome_unknown: cmd_id={cmd_id}")
             skip_hl_publish = prelinked_legacy_id is not None
         published_cmd_id = cmd_id
 
@@ -406,7 +383,9 @@ class CommandPublishPipeline:
                     ),
                 )
                 _dispatch_start = time.monotonic()
-                published_cmd_id = await self._history_logger_client.publish(
+                published_cmd_id = await self._send_to_hl(
+                    task=task,
+                    ae_command_id=ae_command_id,
                     greenhouse_uid=greenhouse_uid,
                     zone_id=task.zone_id,
                     node_uid=command.node_uid,
@@ -425,7 +404,7 @@ class CommandPublishPipeline:
                 ae_command_id=ae_command_id,
                 last_error=normalized_error,
                 now=now,
-                outcome_unknown=is_publish_outcome_unknown(exc),
+                outcome_unknown=isinstance(exc, CommandOutcomeUnknown),
             )
             if isinstance(exc, CommandPublishError):
                 raise
@@ -467,6 +446,25 @@ class CommandPublishPipeline:
             cmd_id_reused=True,
             redriven=redriven,
         )
+
+    async def _send_to_hl(self, *, task: Any, ae_command_id: int, **request: Any) -> str:
+        # A crash during the request must leave durable evidence before a new owner can retry.
+        is_dose = request["cmd"].lower() == "dose"
+        if is_dose:
+            reservation = dict(
+                task_id=task.id, owner=claim_owner(task), claim_generation=claim_generation(task),
+                ae_command_id=ae_command_id, cmd_id=request["cmd_id"],
+            )
+            await self._command_repository.set_dose_reservation(**reservation, reserved=True)
+        try:
+            return await self._history_logger_client.publish(**request)
+        except CommandNotPublished:
+            if is_dose:
+                await self._command_repository.set_dose_reservation(**reservation, reserved=False)
+            raise
+        except Exception as exc:
+            # Never grant a retry based on a string from an HTTP response.
+            raise CommandOutcomeUnknown(str(exc).strip() or type(exc).__name__) from exc
 
     async def _record_publish_error(
         self,
