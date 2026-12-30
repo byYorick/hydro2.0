@@ -151,7 +151,7 @@ esp_err_t node_framework_init(const node_framework_config_t *config) {
     // Инициализация watchdog (должна быть первой, так как другие компоненты могут использовать её)
     node_watchdog_config_t wdt_config = {
         .timeout_ms = 10000,  // 10 секунд
-        .trigger_panic = false,  // Переход в safe_mode вместо panic (обрабатывается через проверку причины перезагрузки)
+        .trigger_panic = true,  // Зависание задачи должно перезагрузить ноду; boot path гасит актуаторы
         .idle_core_mask = 0  // Не мониторим idle задачи
     };
     esp_err_t err = node_watchdog_init(&wdt_config);

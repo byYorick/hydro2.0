@@ -43,3 +43,6 @@ CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
 # Устанавливаем таймаут 10 секунд (согласно DEVICE_NODE_PROTOCOL.md)
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+
+# Зависание задачи перезагружает ноду; boot path гасит актуаторы.
+CONFIG_ESP_TASK_WDT_PANIC=y

@@ -132,3 +132,6 @@ CONFIG_LV_USE_FLEX=y
 
 CONFIG_LV_TXT_ENC_UTF8=y
 # CONFIG_LV_TXT_ENC_ASCII is not set
+
+# Зависание задачи перезагружает ноду; boot path гасит актуаторы.
+CONFIG_ESP_TASK_WDT_PANIC=y

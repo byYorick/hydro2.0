@@ -12,3 +12,6 @@ CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
 
 # FreeRTOS
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+
+# Зависание задачи перезагружает ноду; boot path гасит актуаторы.
+CONFIG_ESP_TASK_WDT_PANIC=y
