@@ -44,10 +44,15 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 
 ### 4.1 Mosquitto недоступен
 
-1. Alert: `MQTTBrokerDown` / `probe_success{job="mqtt-broker"}==0`
-2. `docker compose -f backend/docker-compose.dev.yml restart mqtt`
-3. Узлы: LWT → offline; после восстановления — heartbeat, time-sync gate
-4. AE3: задачи в `waiting_command` — reconcile доиграет или fail по poll-deadline
+В production с профилем `obs` работают две проверки. При обоих сигналах начать с TLS.
+
+1. `MQTTBrokerDown` — проверить `up{job="mqtt-broker"}`, доступ к blackbox, DNS `mqtt`, порт 8883, срок сертификата, SAN `mqtt` и доверенный CA. Экспортёру нужен доступ только к публичному `ca.crt`. Не включать 1883 и не отключать проверку сертификатов.
+2. `MQTTSessionDown` при успешном TLS — проверить `up{job="mqtt-bridge"}`, `mqtt_probe_success` и возраст `time() - mqtt_probe_last_run_timestamp_seconds`. Сверить наличие `mqtt_probe` в установленном password file, пароль `MQTT_PROBE_PASS` в защищённом окружении и точное право `topic readwrite monitoring/mqtt/probe`. При возрасте результата от 60 с проверить работоспособность фоновой задачи. Не выдавать доступ к `hydro/#`.
+3. После восстановления обе пробы должны вернуть 1, время последнего сеанса должно обновляться, обе тревоги должны разрешиться. Затем отдельно проверить LWT, heartbeat, синхронизацию часов и зависшие операции AE3. Успех проверки брокера не подтверждает исполнение команды. При неопределённом исходе не повторять дозу.
+
+Для обновления старой установки добавить отдельный случайный пароль `mqtt_probe` в приватный файл трёх сервисных паролей. Собрать новый комплект [с сохранением паролей узлов](AUDIT_FIXES_2026_11_14.md#следующие-этапы-инструменты-миграции-и-db-capability-roles) через `--previous` с действующим inventory. Согласованно заменить пути к комплекту и установить `MQTT_PROBE_PASS` для mqtt-bridge. Сохранить предыдущий комплект для отката. На работающем объекте не генерировать окружение заново через `--force`. До обновления выполнить `make prod-check`. Для новой установки пароль и комплект создаёт `backend/scripts/setup-prod-env.sh`.
+
+В dev остаётся TCP-проверка порта 1883. Рекомендации production по TLS относятся к профилю `obs` в `docker-compose.prod.yml`.
 
 ### 4.2 history-logger down (ingest + commands)
 

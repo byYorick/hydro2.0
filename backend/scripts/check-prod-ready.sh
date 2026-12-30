@@ -49,6 +49,7 @@ required_vars=(
     PY_INGEST_TOKEN
     LARAVEL_API_TOKEN
     HISTORY_LOGGER_AE_TOKEN
+    MQTT_PROBE_PASS
     MQTT_MQTT_BRIDGE_PASS
     MQTT_AUTOMATION_ENGINE_PASS
     MQTT_HISTORY_LOGGER_PASS
@@ -123,11 +124,29 @@ for service, target in [("mqtt", "/mosquitto/config/passwords"), ("mqtt", "/mosq
     path = Path(mount(service, target)["source"])
     if not path.is_file() or not path.stat().st_size:
         sys.exit(f"Проверьте файл для {service} {target}")
-if config["services"]["mqtt"]["environment"]["MQTT_PLAINTEXT_ENABLED"] == "0" or config["services"]["history-logger"]["environment"]["MQTT_TLS"] == "1":
-    certs = Path(mount("mqtt", "/mosquitto/certs")["source"])
-    for name in ("server.crt", "server.key", "ca.crt"):
-        if not (certs / name).is_file():
-            sys.exit(f"Отсутствует MQTT {name}")
+passwords = Path(mount("mqtt", "/mosquitto/config/passwords")["source"])
+if not any(line.startswith("mqtt_probe:") for line in passwords.read_text().splitlines()):
+    sys.exit("Обновите production bundle для mqtt_probe")
+acl = Path(mount("mqtt", "/mosquitto/config/acl")["source"])
+user = None
+rights = []
+for raw in acl.read_text().splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    parts = line.split()
+    if parts[0] == "user":
+        user = parts[-1]
+    elif user == "mqtt_probe" or parts[0] == "pattern":
+        rights.append(" ".join(parts))
+if rights != ["topic readwrite monitoring/mqtt/probe"]:
+    sys.exit("Проверьте изоляцию mqtt_probe в production ACL")
+certs = Path(mount("mqtt", "/mosquitto/certs")["source"])
+for name in ("server.crt", "server.key", "ca.crt"):
+    if not (certs / name).is_file():
+        sys.exit(f"Отсутствует MQTT {name}")
+if not (certs / "ca.crt").stat().st_mode & 0o004:
+    sys.exit("Blackbox нужен доступ на чтение публичного ca.crt")
 '; then
     fail "Production Compose не прошёл проверку"
 fi

@@ -1,0 +1,11 @@
+modules:
+  mqtt_tls:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4
+      tls: true
+      tls_config:
+        ca_file: /etc/blackbox/ca.crt
+        server_name: mqtt
+        min_version: TLS12

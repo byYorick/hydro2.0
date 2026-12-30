@@ -29,10 +29,10 @@ scrape_configs:
   - job_name: 'mqtt-broker'
     metrics_path: /probe
     params:
-      module: [tcp_connect]
+      module: [mqtt_tls]
     static_configs:
       - targets:
-          - mqtt:1883
+          - mqtt:8883
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

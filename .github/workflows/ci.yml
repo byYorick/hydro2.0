@@ -647,7 +647,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: python3 tools/mqtt/test_prepare_node_credentials.py
       - run: python3 tools/ci/test_mqtt_runtime.py
+      - name: Check production MQTT TLS and session alerts (T17)
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/backend/configs/prod/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro" \
+            -v "$PWD/tools/ci/mqtt_alerts_test.yml:/tmp/mqtt_alerts_test.yml:ro" \
+            prom/prometheus:v3.13.1 test rules /tmp/mqtt_alerts_test.yml
+          docker build -t hydro-t17-bridge -f backend/services/mqtt-bridge/Dockerfile backend/services
+          python3 tools/ci/test_mqtt_monitoring.py
 
   firmware-host:
     name: Firmware safety host tests

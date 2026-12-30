@@ -304,6 +304,8 @@ services:
       - MQTT_TLS=${MQTT_TLS:-0}
       - MQTT_CA_FILE=${MQTT_CA_FILE:-/etc/mqtt/certs/ca.crt}
       - MQTT_USER=${MQTT_MQTT_BRIDGE_USER:-mqtt_bridge}
+      - MQTT_PROBE_ENABLED=1
+      - MQTT_PROBE_PASS=${MQTT_PROBE_PASS:-}
       # ВАЖНО: Замените на уникальный пароль через переменную окружения
       - MQTT_PASS=${MQTT_MQTT_BRIDGE_PASS:?MQTT_MQTT_BRIDGE_PASS must be set}
       - PG_HOST=db
@@ -460,7 +462,8 @@ services:
     command:
       - '--config.file=/etc/blackbox/blackbox.yml'
     volumes:
-      - ./configs/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+      - ./configs/prod/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+      - ./services/mqtt-bridge/certs/ca.crt:/etc/blackbox/ca.crt:ro
     restart: unless-stopped
     profiles:
       - obs

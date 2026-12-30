@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Path
 from fastapi import HTTPException, Request
 from fastapi import Query, Response
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import asyncio
 import hmac
 import logging
@@ -33,7 +33,17 @@ async def lifespan(app: FastAPI):
         context={"stage": "startup"},
     )
 
-    yield
+    monitor = None
+    if os.getenv("MQTT_PROBE_ENABLED") == "1":
+        from session_probe import monitor_sessions
+        monitor = asyncio.create_task(monitor_sessions())
+    try:
+        yield
+    finally:
+        if monitor is not None:
+            monitor.cancel()
+            with suppress(asyncio.CancelledError):
+                await monitor
 
     # Shutdown
     logger.info("Stopping MQTT Bridge service")

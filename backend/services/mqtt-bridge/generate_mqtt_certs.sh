@@ -59,6 +59,7 @@ openssl x509 -req -in "$OUT/server.csr" \
 
 rm -f "$OUT/server.csr" "$OUT/ca.srl"
 chmod 600 "$OUT/ca.key" "$OUT/server.key"
+chmod 644 "$OUT/ca.crt"  # public trust anchor for non-root blackbox exporter
 
 echo "Сертификаты: $OUT"
 echo "  ca.crt, ca.key, server.crt, server.key"

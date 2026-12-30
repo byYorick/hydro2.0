@@ -14,7 +14,7 @@ class CredentialsTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.inventory = [{'username': 'node_A', 'node_uid': 'nd-A', 'hardware_id': 'hw-A'},
                           {'username': 'node_B', 'node_uid': 'nd-B', 'hardware_id': 'hw-B'}]
-        self.services = {'history_logger': 'h'*40, 'mqtt_bridge': 'b'*40}
+        self.services = {'history_logger': 'h'*40, 'mqtt_bridge': 'b'*40, 'mqtt_probe': 'p'*40}
 
     def test_real_hashing_stable_credentials_and_targeted_rotation(self):
         first = self.root/'first'
@@ -26,7 +26,7 @@ class CredentialsTest(unittest.TestCase):
         hashed = (first/'passwords').read_text()
         for secret in list(self.services.values()) + [x['password'] for x in previous.values()]:
             self.assertNotIn(secret, hashed)
-        self.assertEqual(len(hashed.splitlines()), 4)
+        self.assertEqual(len(hashed.splitlines()), 5)
         second = self.root/'second'
         prepare(self.inventory, self.services, second, previous=previous)
         self.assertEqual(read_private_json(second/'node_credentials.json'), previous)
@@ -37,10 +37,17 @@ class CredentialsTest(unittest.TestCase):
         self.assertEqual(rotated['nd-B'], previous['nd-B'])
 
     def test_invalid_rotation_and_duplicate_service_secrets_rejected(self):
-        for services, rotate in [(self.services, ['absent']), ({'history_logger':'x'*40,'mqtt_bridge':'x'*40}, [])]:
+        for services, rotate in [(self.services, ['absent']), (dict(self.services, mqtt_probe='b'*40), [])]:
             with self.assertRaises(ValueError):
                 prepare(self.inventory, services, self.root/'invalid', rotate=rotate)
         self.assertFalse((self.root/'invalid').exists())
+
+    def test_probe_identity_is_reserved_and_required(self):
+        with self.assertRaises(ValueError):
+            prepare([dict(self.inventory[0], username="mqtt_probe")], self.services, self.root/'invalid')
+        self.services.pop("mqtt_probe")
+        with self.assertRaises(ValueError):
+            prepare(self.inventory, self.services, self.root/'invalid')
 
     def test_failure_removes_all_staged_secrets(self):
         with patch('prepare_node_credentials.subprocess.run') as run:

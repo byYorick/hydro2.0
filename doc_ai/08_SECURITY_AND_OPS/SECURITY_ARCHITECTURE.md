@@ -63,6 +63,7 @@ ACL (`backend/services/mqtt-bridge/acl`):
 
 - `history_logger` — `readwrite hydro/#` (единственная широкая учётка: команды, config, телеметрия).
 - `mqtt_bridge` — чтение status/lwt/heartbeat/telemetry.
+- `mqtt_probe` — только readwrite `monitoring/mqtt/probe` в production. Отдельный пароль `MQTT_PROBE_PASS`, без прав на `hydro/#`.
 - `automation_engine`, `python_service` — без топиков (AE пишет команды через REST history-logger).
 - Dev-only `esp32_node` — pattern по `%c` (client id = `node_uid`): запись telemetry/status/heartbeat/lwt/diagnostics/error/config_report/command_response/event, чтение `config` и `command`. Плюс `node_hello`, `time/request` (write), `time/response` (read) и тот же набор на pre-bind `gh-temp` (command/config там тоже только чтение).
 

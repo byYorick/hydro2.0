@@ -94,6 +94,7 @@ PY_INGEST_TOKEN="$(rand_token)"
 LARAVEL_API_TOKEN="$(rand_token)"
 HISTORY_LOGGER_API_TOKEN="${PY_INGEST_TOKEN}"
 HISTORY_LOGGER_AE_TOKEN="$(rand_token)"
+MQTT_PROBE_PASS="$(rand_hex)"
 MQTT_MQTT_BRIDGE_PASS="$(rand_hex)"
 MQTT_AUTOMATION_ENGINE_PASS="$(rand_hex)"
 MQTT_HISTORY_LOGGER_PASS="$(rand_hex)"
@@ -114,8 +115,8 @@ if [ -z "$INVENTORY" ]; then
 fi
 bundle_parent="${BACKEND_DIR}/.mqtt-bundles"
 bundle_name="credentials-${staging##*.prod-setup-}"
-printf '{"history_logger":"%s","mqtt_bridge":"%s"}\n' \
-    "$MQTT_HISTORY_LOGGER_PASS" "$MQTT_MQTT_BRIDGE_PASS" > "$staging/services.json"
+printf '{"history_logger":"%s","mqtt_bridge":"%s","mqtt_probe":"%s"}\n' \
+    "$MQTT_HISTORY_LOGGER_PASS" "$MQTT_MQTT_BRIDGE_PASS" "$MQTT_PROBE_PASS" > "$staging/services.json"
 python3 "${BACKEND_DIR}/../tools/mqtt/prepare_node_credentials.py" \
     "$INVENTORY" "$staging/services.json" "$bundle_parent/$bundle_name"
 # Mosquitto reads the bind-mounted ACL after dropping privileges.
@@ -159,6 +160,7 @@ MQTT_NODE_PASSWORDS_FILE=./.mqtt-bundles/${bundle_name}/node_passwords.json
 MQTT_TLS=1
 MQTT_PORT=8883
 MQTT_PLAINTEXT_ENABLED=0
+MQTT_PROBE_PASS=${MQTT_PROBE_PASS}
 MQTT_MQTT_BRIDGE_PASS=${MQTT_MQTT_BRIDGE_PASS}
 MQTT_AUTOMATION_ENGINE_PASS=${MQTT_AUTOMATION_ENGINE_PASS}
 MQTT_HISTORY_LOGGER_PASS=${MQTT_HISTORY_LOGGER_PASS}

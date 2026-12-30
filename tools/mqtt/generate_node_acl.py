@@ -15,7 +15,8 @@ def generate_acl(nodes: list[dict]) -> str:
     lines = ['user history_logger', 'topic readwrite hydro/#', '', 'user mqtt_bridge']
     for suffix in ['status', 'lwt', 'heartbeat', '+/telemetry']:
         lines.append(f'topic read hydro/+/+/+/{suffix}')
-    seen = {'history_logger', 'mqtt_bridge', 'esp32_node', 'python_service', 'automation_engine'}
+    lines += ['', 'user mqtt_probe', 'topic readwrite monitoring/mqtt/probe']
+    seen = {'history_logger', 'mqtt_bridge', 'mqtt_probe', 'esp32_node', 'python_service', 'automation_engine'}
     node_ids, hardware_ids = set(), set()
     for node in nodes:
         username, uid, hardware = (node[k] for k in ['username', 'node_uid', 'hardware_id'])

@@ -1,6 +1,6 @@
 """Prepare an offline, private MQTT migration bundle; never connects to devices.
 
-Service credentials JSON: {"history_logger": "...", "mqtt_bridge": "..."}.
+Service credentials JSON: {"history_logger": "...", "mqtt_bridge": "...", "mqtt_probe": "..."}.
 Node inventory format is shared with generate_node_acl.py. Existing node secrets
 are retained from --previous; rotation must name individual node_uids explicitly.
 """
@@ -30,8 +30,8 @@ def password(value):
 
 def prepare(inventory, services, output: Path, *, previous=None, rotate=(), image='eclipse-mosquitto:2.0.22'):
     acl = generate_acl(inventory)  # Validate identities before creating files.
-    if not isinstance(services, dict) or set(services) != {'history_logger', 'mqtt_bridge'}:
-        raise ValueError('Exactly history_logger and mqtt_bridge service credentials required')
+    if not isinstance(services, dict) or set(services) != {'history_logger', 'mqtt_bridge', 'mqtt_probe'}:
+        raise ValueError('Exactly history_logger, mqtt_bridge and mqtt_probe service credentials required')
     services = {key: password(value) for key, value in services.items()}
     previous = previous or {}
     if not isinstance(previous, dict) or any(not isinstance(value, dict) for value in previous.values()):

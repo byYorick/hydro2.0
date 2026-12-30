@@ -34,7 +34,7 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 ```
 
 3. Выполнить `python tools/mqtt/generate_node_acl.py inventory.json /absolute/path/production.acl`. Указать абсолютный путь как `MQTT_PRODUCTION_ACL_FILE`. Имена пользователей, node_uid и hardware_id должны быть уникальны; wildcard и reserved usernames отклоняются.
-4. Через `mosquitto_passwd` добавить каждому username отдельный пароль в production password file. Проверить наличие history_logger/mqtt_bridge с индивидуальными сервисными паролями. Удалить неиспользуемые fallback/shared accounts. Production password file уже смонтирован Compose; не коммитить его.
+4. Через `mosquitto_passwd` добавить каждому username отдельный пароль в production password file. Проверить наличие history_logger/mqtt_bridge/mqtt_probe с индивидуальными сервисными паролями. Удалить неиспользуемые fallback/shared accounts. Production password file уже смонтирован Compose; не коммитить его.
 5. Установить эти username/password в NodeConfig/NVS каждого устройства доверенным способом. ESP32 setup portal пока принимает только WiFi и MQTT host/port; он не решает безопасную выдачу уникальных credentials.
 6. Создать защищённый JSON secret file `{"nd-ph-1":"<MQTT password of this node>"}` для всех узлов, включить read-доступ только для HL и оператора. Указать путь как `MQTT_NODE_PASSWORDS_FILE`. Он монтируется read-only; содержимое не должно попадать в Git/логи.
 7. Проверить на изолированном узле TLS, config_report, расшифровку node_secret_enc, HMAC и запрет чтения/записи чужих топиков. Возобновлять автоматизацию после проверки физического состояния и очередей.
@@ -61,7 +61,7 @@ chmod 600 /secure/service_credentials.json
 python tools/mqtt/prepare_node_credentials.py /secure/inventory.json /secure/service_credentials.json /secure/mqtt-v1
 ```
 
-`service_credentials.json` — JSON object ровно с ключами `history_logger` и `mqtt_bridge`, значения — используемые сервисные пароли минимум 32 байта. Они должны совпадать с соответствующими MQTT_*_PASS окружения сервисов. Пароли не передаются в аргументах subprocess и не печатаются. Генерация использует изолированный Docker `eclipse-mosquitto:2.0.22`, без сети и подключения к устройствам.
+`service_credentials.json` — JSON object ровно с ключами `history_logger`, `mqtt_bridge` и `mqtt_probe`, значения — используемые сервисные пароли минимум 32 байта. Они должны совпадать с соответствующими MQTT_*_PASS окружения сервисов. Пароли не передаются в аргументах subprocess и не печатаются. Генерация использует изолированный Docker `eclipse-mosquitto:2.0.22`, без сети и подключения к устройствам.
 
 Комплект содержит `production.acl`, хешированный `passwords`, приватные `node_credentials.json` для доверенного переноса на устройства и `node_passwords.json` для HL; каталог имеет mode 0700, секретные файлы — 0600. Внутренний `.gitignore` защищает комплект от случайного `git add`. Используйте versioned directory вне репозитория. Production Compose требует:
 

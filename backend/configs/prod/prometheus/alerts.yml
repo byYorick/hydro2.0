@@ -12,13 +12,27 @@ groups:
           description: "Service {{ $labels.job }} has been down for more than 2 minutes."
 
       - alert: MQTTBrokerDown
-        expr: probe_success{job="mqtt-broker"} == 0
+        expr: |
+          (min(probe_success{job="mqtt-broker"}) or vector(0)) == 0
+          or (min(up{job="mqtt-broker"}) or vector(0)) == 0
         for: 1m
         labels:
           severity: critical
         annotations:
-          summary: "MQTT broker TCP probe failed"
-          description: "Blackbox TCP probe to mqtt:1883 failed for more than 1 minute."
+          summary: "MQTT TLS probe failed or missing"
+          description: "Check mqtt:8883, broker certificate, CA and blackbox exporter."
+
+      - alert: MQTTSessionDown
+        expr: |
+          (min(mqtt_probe_success{job="mqtt-bridge"}) or vector(0)) == 0
+          or (min(up{job="mqtt-bridge"}) or vector(0)) == 0
+          or ((min(mqtt_probe_last_run_timestamp_seconds{job="mqtt-bridge"}) > bool time() - 60) or vector(0)) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MQTT probe session failed or missing"
+          description: "Check mqtt-bridge, mqtt:8883 TLS, mqtt_probe credentials and monitoring/mqtt/probe ACL."
 
   - name: history_logger_alerts
     interval: 30s

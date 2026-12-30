@@ -38,13 +38,13 @@ class BrokerRuntimeTest(unittest.TestCase):
                 prepare([
                     {"username": "node_A", "node_uid": "nd-A", "hardware_id": "hw-A"},
                     {"username": "node_B", "node_uid": "nd-B", "hardware_id": "hw-B"},
-                ], {"history_logger": "h"*40, "mqtt_bridge": "b"*40}, bundle,
+                ], {"history_logger": "h"*40, "mqtt_bridge": "b"*40, "mqtt_probe": "p"*40}, bundle,
                     image=os.getenv("MQTT_TEST_IMAGE", "eclipse-mosquitto:2.0.22"))
             finally:
                 sys.path.pop(0)
             (cls.directory / "acl").write_text((bundle / "production.acl").read_text())
             nodes = json.loads((bundle / "node_credentials.json").read_text())
-            cls.passwords = {"history_logger": "h"*40, "node_A": nodes["nd-A"]["password"],
+            cls.passwords = {"mqtt_probe": "p"*40, "history_logger": "h"*40, "node_A": nodes["nd-A"]["password"],
                 "node_B": nodes["nd-B"]["password"], "python_service": "python_service_pass"}
             extra = ["-v", f"{bundle}/passwords:/mosquitto/config/passwords:ro", "-e", "MQTT_REQUIRE_STRONG_PASSWORDS=1"]
         subprocess.run([
@@ -135,6 +135,14 @@ class ProductionBrokerTest(unittest.TestCase):
 
     def test_unused_fallback_account_denied(self):
         self.assert_denied(self.publish("python_service", "nd-B", "hydro/gh/zn/nd-B/ph/telemetry"))
+
+    def test_monitoring_is_isolated_from_node_topics(self):
+        self.assert_allowed(self.publish("mqtt_probe", "probe-ci", "monitoring/mqtt/probe"))
+        self.assert_denied(self.publish("node_A", "nd-A", "monitoring/mqtt/probe"))
+        for topic in ("hydro/gh/zn/nd-A/ph/command", "hydro/gh/zn/nd-A/ph/telemetry",
+                      "hydro/gh/zn/nd-A/config", "monitoring/mqtt/other"):
+            with self.subTest(topic=topic):
+                self.assert_denied(self.publish("mqtt_probe", "nd-A", topic))
 
     def test_node_cannot_write_commands(self):
         self.assert_denied(self.publish("node_A", "nd-A", "hydro/gh/zn/nd-A/ph/command"))
