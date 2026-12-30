@@ -55,7 +55,7 @@ cc -std=c11 -Wall -Wextra -Werror \
   firmware/nodes/common/components/node_framework/node_safe_mode_policy.c \
   -o "$out/test_node_safe_mode_policy"
 "$out/test_node_safe_mode_policy"
-if [ ! -f /usr/include/mbedtls/md.h ]; then
+if ! printf "#include <mbedtls/md.h>\n" | gcc -E -x c - >/dev/null 2>&1; then
   sudo apt-get update -qq && sudo apt-get install -y -qq libmbedtls-dev
 fi
 gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined \
@@ -64,3 +64,10 @@ gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined \
   firmware/nodes/common/components/node_framework/config_signature.c \
   -lmbedcrypto -o "$out/config-signature"
 "$out/config-signature"
+fw=firmware/nodes/common/components/node_framework
+dose=firmware/nodes/common/components/dose_limit
+gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined \
+  -I firmware/tests/host/stubs -I "$fw" -I "$fw/include" -I "$dose/include" \
+  firmware/tests/host/test_pulse_journal.c "$fw/node_command_cache.c" "$dose/dose_limit.c" \
+  -lmbedcrypto -lm -o "$out/pulse-journal"
+"$out/pulse-journal"

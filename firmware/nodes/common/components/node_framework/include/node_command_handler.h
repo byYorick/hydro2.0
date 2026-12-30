@@ -125,7 +125,7 @@ cJSON *node_command_handler_create_response(
 /**
  * @brief Проверка, была ли команда уже обработана (защита от дубликатов)
  * 
- * Использует LRU кеш per channel для отслеживания последних N cmd_id.
+ * Проверяет общий кэш cmd_id в RAM. Запуск импульса дополнительно требует резерва в NVS.
  * 
  * @param cmd_id ID команды
  * @param channel Имя канала (может быть NULL для "default")
@@ -136,22 +136,22 @@ bool node_command_handler_is_duplicate(const char *cmd_id, const char *channel);
 /**
  * @brief Получить сохраненный финальный статус команды из кеша
  * 
- * Используется для идемпотентности: при повторной команде возвращается сохраненный статус (DONE/ERROR).
+ * Используется для идемпотентности: при повторной команде возвращается сохраненный статус.
  * 
  * @param cmd_id ID команды
  * @param channel Имя канала (может быть NULL для "default")
- * @return Указатель на строку статуса или NULL если команда не найдена или нет финального статуса
+ * @return Терминальный статус, IN_PROGRESS или NULL при отсутствии записи
  */
 const char *node_command_handler_get_cached_status(const char *cmd_id, const char *channel);
 
 /**
  * @brief Сохранить финальный статус команды в кеш
  * 
- * Сохраняет терминальный статус (DONE/ERROR) для последующей идемпотентности.
+ * Сохраняет терминальный статус для последующей идемпотентности.
  * 
  * @param cmd_id ID команды
  * @param channel Имя канала (может быть NULL для "default")
- * @param final_status Финальный статус (DONE/ERROR)
+ * @param final_status Финальный статус команды
  */
 void node_command_handler_cache_final_status(const char *cmd_id, const char *channel, const char *final_status);
 

@@ -215,12 +215,8 @@ esp_err_t node_utils_init_mqtt_config(
 }
 
 esp_err_t node_utils_bootstrap_network_stack(void) {
-    // NVS init with erase fallback for corrupted pages
+    // Never erase safety records on a boot error. Require explicit maintenance.
     esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
-    }
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to init NVS: %s", esp_err_to_name(ret));
         return ret;

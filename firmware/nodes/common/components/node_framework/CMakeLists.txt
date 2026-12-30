@@ -5,6 +5,7 @@ idf_component_register(
         "config_signature.c"
         "node_config_utils.c"
         "node_command_handler.c"
+        "node_command_cache.c"
         "node_safe_mode_policy.c"
         "node_telemetry_engine.c"
         "node_metric_type.c"
@@ -25,5 +26,6 @@ idf_component_register(
         memory_pool
         i2c_cache
         diagnostics
+        nvs_flash
         mbedtls
 )

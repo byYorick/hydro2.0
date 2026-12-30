@@ -4,6 +4,9 @@
  */
 
 #include "node_command_handler.h"
+#include "node_command_cache.h"
+#include "correction_node_contract.h"
+#include <strings.h>
 #include "node_safe_mode_policy.h"
 #include "node_framework.h"
 #include "mqtt_manager.h"
@@ -51,30 +54,8 @@ typedef struct {
     bool used;
 } command_handler_entry_t;
 
-// Кеш для защиты от дубликатов команд и идемпотентности
-// ВАЖНО: Дедуп работает глобально по cmd_id (независимо от channel и топика)
-// Это защищает от двойной подписки: если команда придет из temp-topic и main-topic,
-// она будет обработана только один раз
-// Также сохраняет final_status (DONE/ERROR) для идемпотентности
-#define CMD_ID_CACHE_SIZE 128  // Минимум N=128 для идемпотентности
-#define CMD_ID_TTL_MS 300000  // 5 минут TTL (увеличено для идемпотентности)
-#define MAX_STATUS_LEN 16  // "DONE", "ERROR", "ACK"
-
-typedef struct {
-    node_command_id_t cmd_id;
-    uint64_t timestamp_ms;
-    char final_status[MAX_STATUS_LEN];  // Сохраненный финальный статус (DONE/ERROR)
-    bool valid;
-    bool has_final_status;  // Флаг наличия финального статуса
-} cmd_id_cache_entry_t;
-
-// Глобальный кеш для дедупа по cmd_id (независимо от channel)
-// Это защищает от двойной подписки на temp и main топики
-static struct {
-    cmd_id_cache_entry_t global_cache[CMD_ID_CACHE_SIZE];
-    size_t lru_index;  // Индекс для LRU (круговой буфер)
-    SemaphoreHandle_t cache_mutex;
-} s_global_cmd_cache = {0};
+static node_command_cache_t s_global_cmd_cache;
+static SemaphoreHandle_t s_cache_mutex;
 
 static struct {
     command_handler_entry_t handlers[NODE_COMMAND_HANDLER_MAX];
@@ -99,8 +80,8 @@ static void init_mutexes(void) {
     if (s_command_handler.mutex == NULL) {
         s_command_handler.mutex = xSemaphoreCreateMutex();
     }
-    if (s_global_cmd_cache.cache_mutex == NULL) {
-        s_global_cmd_cache.cache_mutex = xSemaphoreCreateMutex();
+    if (s_cache_mutex == NULL) {
+        s_cache_mutex = xSemaphoreCreateMutex();
     }
     if (s_secret_cache.mutex == NULL) {
         s_secret_cache.mutex = xSemaphoreCreateMutex();
@@ -174,6 +155,7 @@ static const char *normalize_response_status(const char *status) {
         strcmp(status, "ERROR") == 0 ||
         strcmp(status, "INVALID") == 0 ||
         strcmp(status, "BUSY") == 0 ||
+        strcmp(status, "TIMEOUT") == 0 ||
         strcmp(status, "NO_EFFECT") == 0) {
         return status;
     }
@@ -890,6 +872,64 @@ esp_err_t node_command_handler_unregister(const char *cmd_name) {
     return ESP_ERR_NOT_FOUND;
 }
 
+// A zero-duration run_pump is OFF even if the journal is unavailable.
+static bool pump_stop(const char *cmd, const cJSON *params)
+{
+    const cJSON *ms = cJSON_GetObjectItem(params, "duration_ms");
+    return node_run_pump_stop(cmd, cJSON_IsNumber(ms), cJSON_GetNumberValue(ms));
+}
+
+static bool relay_is_off(const cJSON *state)
+{
+    if (cJSON_IsFalse(state) || (cJSON_IsNumber(state) && cJSON_GetNumberValue(state) == 0)) return true;
+    if (!cJSON_IsString(state) || !state->valuestring) return false;
+    const char *v = state->valuestring;
+    return !strcasecmp(v, "off") || !strcasecmp(v, "open") || !strcasecmp(v, "false") || !strcmp(v, "0");
+}
+
+static uint32_t pulse_duration_sec(const char *cmd, const cJSON *params)
+{
+    if (!strcmp(cmd, "dose")) return (CORRECTION_NODE_ACTUATOR_MAX_DURATION_MS + 999U) / 1000U;
+    const cJSON *ms = cJSON_GetObjectItem(params, "duration_ms");
+    if (!strcmp(cmd, "run_pump")) {
+        if (pump_stop(cmd, params)) return 0;
+    } else if (!strcmp(cmd, "set_relay")) {
+        if (relay_is_off(cJSON_GetObjectItem(params, "state"))) return 0;
+        if (!ms) ms = cJSON_GetObjectItem(params, "timeout_ms");
+        if (!ms) return 0;
+    } else {
+        return 0;
+    }
+    // The relay driver also accepts strings. Protect the entire maximum in
+    // ambiguous cases. Individual handlers retain their validation and caps.
+    double value = cJSON_GetNumberValue(ms);
+    if (!cJSON_IsNumber(ms) || !(value > 0 && value <= 7200000)) return 7200U;
+    return (uint32_t)(value / 1000) + 1U;
+}
+
+static command_admission_t admit_locked(const char *id, const pulse_request_t *pulse)
+{
+    init_mutexes();
+    if (!s_cache_mutex || xSemaphoreTake(s_cache_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        // Preserve the existing emergency OFF path even on a mutex failure.
+        return pulse ? COMMAND_UNAVAILABLE : COMMAND_NEW;
+    }
+    command_admission_t result = node_command_admit(&s_global_cmd_cache, id,
+                                                    esp_timer_get_time() / 1000, pulse);
+    xSemaphoreGive(s_cache_mutex);
+    return result;
+}
+
+static command_admission_t admit_command(const char *id, const char *cmd, const cJSON *params,
+                                         const char *topic, const char *data, size_t length)
+{
+    pulse_request_t request = { .duration_sec = pulse_duration_sec(cmd, params) };
+    if (!request.duration_sec) return admit_locked(id, NULL);
+    if (!node_pulse_bind(&request, topic, data, length)) return COMMAND_UNAVAILABLE;
+    request.now_sec = node_utils_is_time_synced() ? node_utils_get_timestamp_seconds() : 0;
+    return admit_locked(id, &request);
+}
+
 void node_command_handler_process(
     const char *topic,
     const char *channel,
@@ -987,13 +1027,13 @@ void node_command_handler_process(
         return;
     }
 
-    if (strlen(cmd_id) >= sizeof(s_global_cmd_cache.global_cache[0].cmd_id)) {
+    if (strlen(cmd_id) >= sizeof(node_command_id_t)) {
         ESP_LOGE(TAG, "cmd_id too long: topic=%s channel=%s cmd=%s len=%zu max=%zu",
                  topic ? topic : "-",
                  channel ? channel : "default",
                  cmd,
                  strlen(cmd_id),
-                 sizeof(s_global_cmd_cache.global_cache[0].cmd_id) - 1);
+                 sizeof(node_command_id_t) - 1);
         cJSON *response = node_command_handler_create_response(
             cmd_id,
             "ERROR",
@@ -1173,53 +1213,16 @@ void node_command_handler_process(
         }
     }
 
-    // Проверка на дубликат и идемпотентность
-    const char *cached_status = node_command_handler_get_cached_status(cmd_id, channel);
-    if (cached_status != NULL) {
-        // Команда уже обработана - возвращаем сохраненный финальный статус (DONE/ERROR)
-        ESP_LOGI(TAG, "Idempotent command: %s (id: %s, channel: %s) - returning cached status: %s", 
-                 cmd, cmd_id, channel ? channel : "default", cached_status);
-        
-        // Определяем статус ответа на основе cached_status
-        const char *response_status = "DONE";
-        const char *error_code = NULL;
-        const char *error_message = NULL;
-        
-        if (strcmp(cached_status, IN_PROGRESS_STATUS) == 0) {
-            response_status = "ACK";
-        } else if (strcmp(cached_status, "DONE") == 0) {
-            response_status = "DONE";
-        } else if (strcmp(cached_status, "ERROR") == 0) {
-            response_status = "ERROR";
-            error_code = "command_already_failed";
-            error_message = "Command was already processed and failed previously";
-        }
-        
-        cJSON *response = node_command_handler_create_response(
-            cmd_id,
-            response_status,
-            error_code,
-            error_message,
-            NULL
-        );
-        if (response) {
-            (void)publish_command_response_json(topic, channel, cmd, cmd_id, response);
-            cJSON_Delete(response);
-        }
-        cJSON_Delete(json);
-        return;
-    }
-
-    ESP_LOGI(TAG, "Processing command: %s (id: %s) on channel: %s", cmd, cmd_id, channel ? channel : "default");
-
-    // Проверка safe_mode: блокируем все команды кроме exit_safe_mode
+    // Разрешения safe_mode проверяются до резервирования импульса.
     const cJSON *safe_params = cJSON_GetObjectItem(json, "params");
+    if (!safe_params) safe_params = json;
     const cJSON *safe_state = cJSON_GetObjectItem(safe_params, "state");
     const cJSON *safe_pwm = cJSON_GetObjectItem(safe_params, "duty");
     if (safe_pwm == NULL) safe_pwm = cJSON_GetObjectItem(safe_params, "value");
-    bool relay_off = cJSON_IsFalse(safe_state) || (cJSON_IsNumber(safe_state) && cJSON_GetNumberValue(safe_state) == 0.0);
+    bool relay_off = relay_is_off(safe_state);
     bool pwm_off = cJSON_IsNumber(safe_pwm) && cJSON_GetNumberValue(safe_pwm) == 0.0;
-    if (node_framework_is_safe_mode() && !node_safe_mode_command_allowed(cmd, relay_off, pwm_off)) {
+    if (node_framework_is_safe_mode() &&
+        !node_safe_mode_command_allowed(cmd, relay_off, pwm_off, pump_stop(cmd, safe_params))) {
         ESP_LOGW(TAG, "Command %s rejected: node is in safe_mode", cmd);
         cJSON *response = node_command_handler_create_response(
             cmd_id,
@@ -1258,6 +1261,7 @@ void node_command_handler_process(
     // Обработка команды
     cJSON *response = NULL;
     esp_err_t err = ESP_ERR_NOT_FOUND;
+    bool admitted = false;
 
     if (handler) {
         // Извлекаем параметры команды. Новый формат: {"cmd": "...", "cmd_id": "...", "params": {...}}
@@ -1297,16 +1301,40 @@ void node_command_handler_process(
             }
         }
 
-        if (params == NULL && response == NULL) {
-            ESP_LOGE(TAG, "Failed to duplicate command params (out of memory)");
-            response = node_command_handler_create_response(
-                cmd_id,
-                "ERROR",
-                "memory_error",
-                "Failed to parse command parameters",
-                NULL
-            );
+        if (params == NULL) {
+            if (!response) {
+                response = node_command_handler_create_response(
+                    cmd_id, "ERROR", "memory_error", "Failed to parse command parameters", NULL);
+            }
         } else {
+            // Never acknowledge a stop from the cache of a previous start.
+            bool force_off = pump_stop(cmd, params) || (relay_off && !strcmp(cmd, "set_relay"));
+            command_admission_t admission = force_off ? COMMAND_NEW :
+                admit_command(cmd_id, cmd, params, topic, data, (size_t)data_len);
+            if (admission != COMMAND_NEW) {
+                const char *status = node_command_result(admission);
+                const char *code = NULL;
+                const char *message = NULL;
+                if (admission == COMMAND_FAILED) {
+                    code = "command_already_failed";
+                    message = "Command was already processed and failed previously";
+                } else if (admission == COMMAND_UNCERTAIN) {
+                    code = "pulse_outcome_unknown";
+                    message = "Pulse already reserved or conflicting request. Reconcile before retry.";
+                } else if (admission == COMMAND_UNAVAILABLE) {
+                    code = "pulse_journal_unavailable";
+                    message = "Pulse cannot be reserved safely";
+                }
+                response = node_command_handler_create_response(cmd_id, status ? status : "ERROR", code, message, NULL);
+                if (response) {
+                    (void)publish_command_response_json(topic, channel, cmd, cmd_id, response);
+                    cJSON_Delete(response);
+                }
+                cJSON_Delete(params);
+                cJSON_Delete(json);
+                return;
+            }
+            admitted = !force_off;
             err = handler(channel, params, &response, handler_ctx);
             
             // Если обработчик не создал ответ, создаем его здесь
@@ -1355,15 +1383,10 @@ void node_command_handler_process(
 
         // Извлекаем финальный статус из ответа для сохранения в кеш
         cJSON *status_item = cJSON_GetObjectItem(response, "status");
-        if (status_item && cJSON_IsString(status_item)) {
-            const char *status_str = status_item->valuestring;
-            // Сохраняем только терминальные статусы (DONE/ERROR)
-            if (strcmp(status_str, "DONE") == 0 || 
-                strcmp(status_str, "ERROR") == 0) {
-                node_command_handler_cache_final_status(cmd_id, channel, status_str);
-            }
+        if (admitted && cJSON_IsString(status_item) && strcmp(status_item->valuestring, "ACK")) {
+            node_command_handler_cache_final_status(cmd_id, channel, status_item->valuestring);
         }
-        
+
         (void)publish_command_response_json(topic, channel, cmd, cmd_id, response);
         log_command_response_summary(cmd, cmd_id, channel, response);
         cJSON_Delete(response);
@@ -1725,108 +1748,19 @@ bool node_command_handler_is_duplicate(const char *cmd_id, const char *channel) 
  * @return Указатель на строку статуса, IN_PROGRESS если команда уже в обработке, или NULL если команда не найдена
  */
 const char *node_command_handler_get_cached_status(const char *cmd_id, const char *channel) {
-    (void)channel;  // Не используем channel для глобального кеша
-    
-    if (cmd_id == NULL) {
-        return NULL;
-    }
-
-    init_mutexes();
-
-    if (s_global_cmd_cache.cache_mutex == NULL) {
-        return NULL;
-    }
-
-    uint64_t current_time_ms = esp_timer_get_time() / 1000;
-    const char *cached_status = NULL;
-
-    // ГЛОБАЛЬНЫЙ ДЕДУП: проверяем cmd_id независимо от channel и топика
-    // Это защищает от двойной подписки: если команда придет из temp-topic и main-topic,
-    // она будет обработана только один раз
-    if (xSemaphoreTake(s_global_cmd_cache.cache_mutex, pdMS_TO_TICKS(1000)) == pdTRUE) {
-        // Проверяем глобальный кеш
-        for (size_t i = 0; i < CMD_ID_CACHE_SIZE; i++) {
-            if (s_global_cmd_cache.global_cache[i].valid) {
-                // Проверяем TTL
-                if (current_time_ms - s_global_cmd_cache.global_cache[i].timestamp_ms > CMD_ID_TTL_MS) {
-                    s_global_cmd_cache.global_cache[i].valid = false;
-                    s_global_cmd_cache.global_cache[i].has_final_status = false;
-                    continue;
-                }
-
-                // Проверяем совпадение cmd_id (глобально, независимо от channel)
-                if (strcmp(s_global_cmd_cache.global_cache[i].cmd_id, cmd_id) == 0) {
-                    // Если есть финальный статус, возвращаем его
-                    if (s_global_cmd_cache.global_cache[i].has_final_status) {
-                        cached_status = s_global_cmd_cache.global_cache[i].final_status;
-                    } else {
-                        // Команда уже в обработке - не выполняем повторно
-                        cached_status = IN_PROGRESS_STATUS;
-                        s_global_cmd_cache.global_cache[i].timestamp_ms = current_time_ms;
-                    }
-                    xSemaphoreGive(s_global_cmd_cache.cache_mutex);
-                    if (cached_status) {
-                        ESP_LOGD(TAG, "Cached final status found: cmd_id=%s, status=%s", cmd_id, cached_status);
-                    }
-                    return cached_status;
-                }
-            }
-        }
-
-        // Команда не найдена - добавляем в глобальный кеш (LRU: перезаписываем старую запись)
-        size_t idx = s_global_cmd_cache.lru_index % CMD_ID_CACHE_SIZE;
-        (void)node_command_id_copy(s_global_cmd_cache.global_cache[idx].cmd_id, cmd_id);
-        s_global_cmd_cache.global_cache[idx].timestamp_ms = current_time_ms;
-        s_global_cmd_cache.global_cache[idx].valid = true;
-        s_global_cmd_cache.global_cache[idx].has_final_status = false;
-        s_global_cmd_cache.global_cache[idx].final_status[0] = '\0';
-        s_global_cmd_cache.lru_index = (s_global_cmd_cache.lru_index + 1) % CMD_ID_CACHE_SIZE;
-
-        xSemaphoreGive(s_global_cmd_cache.cache_mutex);
-    }
-
-    return NULL;
+    (void)channel;
+    if (!cmd_id) return NULL;
+    command_admission_t status = admit_locked(cmd_id, NULL);
+    return status == COMMAND_IN_PROGRESS ? IN_PROGRESS_STATUS : node_command_result(status);
 }
 
-/**
- * @brief Сохранить финальный статус команды в кеш
- * 
- * @param cmd_id ID команды
- * @param channel Имя канала (может быть NULL)
- * @param final_status Финальный статус (DONE/ERROR)
- */
 void node_command_handler_cache_final_status(const char *cmd_id, const char *channel, const char *final_status) {
-    (void)channel;  // Не используем channel для глобального кеша
-    
-    if (cmd_id == NULL || final_status == NULL) {
-        return;
-    }
-
-    const char *normalized_status = normalize_response_status(final_status);
-    if (strcmp(normalized_status, "DONE") != 0 && strcmp(normalized_status, "ERROR") != 0) {
-        return;
-    }
-
+    (void)channel;
+    if (!cmd_id || !final_status) return;
+    const char *status = normalize_response_status(final_status);
     init_mutexes();
-
-    if (s_global_cmd_cache.cache_mutex == NULL) {
-        return;
-    }
-
-    // Ищем команду в кеше и обновляем финальный статус
-    if (xSemaphoreTake(s_global_cmd_cache.cache_mutex, pdMS_TO_TICKS(1000)) == pdTRUE) {
-        for (size_t i = 0; i < CMD_ID_CACHE_SIZE; i++) {
-            if (s_global_cmd_cache.global_cache[i].valid &&
-                strcmp(s_global_cmd_cache.global_cache[i].cmd_id, cmd_id) == 0) {
-                // Найдена команда - обновляем финальный статус
-                strncpy(s_global_cmd_cache.global_cache[i].final_status, normalized_status, MAX_STATUS_LEN - 1);
-                s_global_cmd_cache.global_cache[i].final_status[MAX_STATUS_LEN - 1] = '\0';
-                s_global_cmd_cache.global_cache[i].has_final_status = true;
-                ESP_LOGI(TAG, "Cached final status for cmd_id=%s: %s", cmd_id, normalized_status);
-                xSemaphoreGive(s_global_cmd_cache.cache_mutex);
-                return;
-            }
-        }
-        xSemaphoreGive(s_global_cmd_cache.cache_mutex);
+    if (s_cache_mutex && xSemaphoreTake(s_cache_mutex, pdMS_TO_TICKS(1000)) == pdTRUE) {
+        node_command_finish(&s_global_cmd_cache, cmd_id, status);
+        xSemaphoreGive(s_cache_mutex);
     }
 }
