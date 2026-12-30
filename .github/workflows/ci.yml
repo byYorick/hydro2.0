@@ -716,6 +716,14 @@ jobs:
           name: pipeline-smoke-logs
           path: /tmp/hydro-ci-pipeline.log
 
+  alert-delivery:
+    name: Independent alert delivery (T18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/ci/test_alert_delivery.py
+
   compose-configs:
     name: Compose configuration validation
     runs-on: ubuntu-latest
@@ -732,7 +740,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [python-lint, firmware-build-ph-node, automation-engine-smoke-all, build-and-test, laravel-scheduler-smoke, read-model-contract, python-services, mqtt-runtime, firmware-host, android, python-security, pipeline-smoke, compose-configs]
+    needs: [python-lint, firmware-build-ph-node, automation-engine-smoke-all, build-and-test, laravel-scheduler-smoke, read-model-contract, python-services, mqtt-runtime, firmware-host, android, python-security, pipeline-smoke, compose-configs, alert-delivery]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

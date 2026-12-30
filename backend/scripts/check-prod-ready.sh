@@ -57,6 +57,9 @@ required_vars=(
     NODE_SECRET_WRAP_PASSPHRASE
     GRAFANA_ADMIN_PASSWORD
     ALERTMANAGER_WEBHOOK_SECRET
+    HYDRO_SITE_ID
+    ALERTMANAGER_EXTERNAL_URL
+    ALERTMANAGER_EXTERNAL_TOKEN
 )
 
 for var in "${required_vars[@]}"; do
@@ -93,19 +96,46 @@ if [ "${errors}" -eq 0 ]; then
 fi
 
 echo ""
-echo "Проверка Alertmanager config (без placeholder SMTP/Telegram)..."
-am_config="${BACKEND_DIR}/configs/prod/alertmanager/config.yml"
-if grep -qE 'smtp_smarthost|telegram_configs|email_configs' "${am_config}"; then
-    fail "prod alertmanager/config.yml содержит placeholder SMTP/Telegram/email receivers"
-else
-    ok "Alertmanager: доставка только через Laravel webhook"
-fi
+echo "Проверка независимого маршрута Alertmanager..."
+if ! python3 - <<'PYTHON'
+import ipaddress
+import os
+import re
+import sys
+from urllib.parse import urlsplit
 
-if ! grep -q 'credentials_file: /alertmanager/webhook_token' "${am_config}"; then
-    fail "prod alertmanager/config.yml не содержит bearer credentials_file"
-else
-    ok "Alertmanager webhook bearer credentials_file настроен"
+if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", os.environ.get("HYDRO_SITE_ID", "")):
+    sys.exit("Проверьте HYDRO_SITE_ID")
+url = os.environ.get("ALERTMANAGER_EXTERNAL_URL", "")
+try:
+    target = urlsplit(url)
+    host = (target.hostname or "").rstrip(".")
+    port = target.port
+except ValueError:
+    sys.exit("Некорректный адрес внешнего приёмника")
+try:
+    address = ipaddress.ip_address(host)
+    local = address.is_loopback or address.is_unspecified or address.is_link_local
+except ValueError:
+    local = host in {"localhost", "laravel", "alertmanager", "prometheus"} or host.endswith(".localhost")
+if (not url.startswith("https://") or not host or local or target.username is not None
+        or target.query or target.fragment or any(c.isspace() for c in url)
+        or host == os.environ.get("PUBLIC_HOST", "").lower().rstrip(".")
+        or host.endswith((".invalid", ".example")) or port == 0):
+    sys.exit("Требуется независимый HTTPS-приёмник без встроенных учётных данных")
+token = os.environ.get("ALERTMANAGER_EXTERNAL_TOKEN", "")
+if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token) or token == os.environ.get("ALERTMANAGER_WEBHOOK_SECRET"):
+    sys.exit("Требуется отдельный Bearer для внешнего приёмника")
+PYTHON
+then
+    fail "Проверьте внешний адрес, объект и секрет Alertmanager"
 fi
+am_config="${BACKEND_DIR}/configs/prod/alertmanager/config.yml"
+for required in 'url_file: /tmp/hydro-external-url' 'credentials_file: /tmp/hydro-external-token' 'credentials_file: /tmp/hydro-laravel-token' 'HydroSiteHeartbeat'; do
+    if ! grep -Fq "$required" "$am_config"; then
+        fail "Не настроены маршруты Alertmanager для внешнего приёмника и Laravel"
+    fi
+done
 
 echo ""
 echo "Проверка mounts и project name в production Compose..."
@@ -115,6 +145,10 @@ from pathlib import Path
 config = json.load(sys.stdin)
 if config["name"] != "hydro-prod":
     sys.exit("Неверное имя Compose-проекта")
+for name in ("prometheus", "alertmanager", "blackbox", "postgres-exporter", "redis-exporter"):
+    service = config["services"].get(name, {})
+    if not service or service.get("profiles") or service.get("depends_on"):
+        sys.exit(f"Проверьте обязательный независимый запуск {name}")
 def mount(service, target):
     return next(v for v in config["services"][service]["volumes"] if v["target"] == target)
 if mount("laravel", "/backups")["source"] != "backups_data":
@@ -157,4 +191,4 @@ if [ "${errors}" -gt 0 ]; then
     exit 1
 fi
 
-echo "Готово к production deploy."
+echo "Конфигурация проверена. Доставка и эскалация требуют отдельной проверки T18."

@@ -46,7 +46,16 @@ class ComposeConfigsTest(unittest.TestCase):
                         '-f', str(ROOT / name), 'config', '--format', 'json',
                     ], env=env, capture_output=True, text=True, timeout=30)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    laravel = json.loads(result.stdout)['services']['laravel']
+                    services = json.loads(result.stdout)['services']
+                    if name.endswith('.prod.yml'):
+                        for required in ('blackbox', 'prometheus', 'alertmanager',
+                                         'redis-exporter', 'postgres-exporter'):
+                            self.assertIn(required, services)
+                            self.assertFalse(services[required].get('profiles'))
+                            self.assertFalse(services[required].get('depends_on'))
+                            self.assertFalse(services[required].get('ports'))
+                        self.assertEqual(services['alertmanager']['environment']['ALERTMANAGER_EXTERNAL_REQUIRED'], '1')
+                    laravel = services['laravel']
                     mounts = {volume['target']: volume for volume in laravel['volumes']}
                     for target in ['/scripts/backup', '/backup-sources/services',
                                    '/backup-sources/configs', '/backup-sources/compose.env',

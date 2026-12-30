@@ -111,7 +111,10 @@ make prod-ps
 
 `prod-setup` подготавливает конфигурацию развёртывания; проверьте её до запуска.
 `prod-seed` — отдельное действие с `StartUsersSeeder`, не обязательный шаг
-восстановления существующей БД. Monitoring подключается через `COMPOSE_PROFILES=obs`.
+восстановления существующей БД. Prometheus, Alertmanager, Blackbox и экспортёры обязательны.
+До `make prod-check` заполните `HYDRO_SITE_ID`, `ALERTMANAGER_EXTERNAL_URL`
+и `ALERTMANAGER_EXTERNAL_TOKEN` по [порядку H18](../08_SECURITY_AND_OPS/OPERATIONS_GUIDE.md#h18--независимое-оповещение).
+Профиль `COMPOSE_PROFILES=obs` добавляет Grafana.
 
 В production опубликованы Laravel `8080`, Reverb `6001`, MQTT `1883/8883` и,
 при profile `obs`, Grafana `3000`. PostgreSQL, Redis, HL, AE3, mqtt-bridge,

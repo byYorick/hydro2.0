@@ -3,6 +3,7 @@ global:
   evaluation_interval: 30s
   external_labels:
     cluster: 'hydro-prod'
+    site: '${HYDRO_SITE_ID}'
     environment: 'production'
 
 scrape_configs:
@@ -17,8 +18,11 @@ scrape_configs:
     scrape_interval: 30s
 
   - job_name: 'grafana'
-    static_configs:
-      - targets: ['grafana:3000']
+    # The optional dashboard has no target when the obs profile is off.
+    dns_sd_configs:
+      - names: ['grafana']
+        type: A
+        port: 3000
     metrics_path: '/metrics'
     scrape_interval: 30s
 
@@ -76,7 +80,8 @@ scrape_configs:
     static_configs:
       - targets: ['laravel:80']
     metrics_path: '/api/system/scheduler/metrics'
-    scrape_interval: 30s
+    scrape_interval: 5s
+    scrape_timeout: 5s
 
 rule_files:
   - '/etc/prometheus/alerts.yml'

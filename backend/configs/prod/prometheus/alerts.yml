@@ -3,13 +3,36 @@ groups:
     interval: 30s
     rules:
       - alert: ServiceDown
-        expr: up{job=~"automation-engine|mqtt-bridge|history-logger|laravel-scheduler"} == 0
+        expr: up{job=~"automation-engine|mqtt-bridge|history-logger"} == 0
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: "Service {{ $labels.job }} is down"
           description: "Service {{ $labels.job }} has been down for more than 2 minutes."
+
+  - name: site_connectivity
+    interval: 5s
+    rules:
+      # The external receiver must check the sample timestamp. Alertmanager
+      # can repeat the last firing notification after Prometheus stops.
+      - alert: HydroSiteHeartbeat
+        expr: vector(time())
+        labels:
+          severity: heartbeat
+        annotations:
+          observed_at: '{{ printf "%.0f" $value }}'
+          action: "При потере сигнала проверить питание и связь объекта, вызвать дежурного."
+
+      - alert: LaravelSchedulerUnavailable
+        expr: up{job="laravel-scheduler"} == 0 or absent(up{job="laravel-scheduler"})
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Нет ответа от метрик планировщика Laravel"
+          action: "Проверить Laravel, доступ к метрикам и состояние полива на объекте."
+          description: "Проверить Laravel и планировщик. До сверки не повторять операции вручную."
 
   # Separate evaluation cadence so other service alerts retain their thresholds.
   - name: mqtt_connectivity

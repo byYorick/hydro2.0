@@ -4,7 +4,7 @@ name: hydro-prod
 # Named network for all services. Not `internal: true` so outbound
 # (image pulls, Grafana plugins, apt) still works. Host publish only for
 # laravel/mqtt/grafana — see ports: below.
-# Grafana/Prometheus/exporters are compose profile obs (COMPOSE_PROFILES=obs).
+# Monitoring starts with production. Only the Grafana UI uses profile obs.
 networks:
   hydro_prod:
     name: hydro_prod
@@ -465,20 +465,13 @@ services:
       - ./configs/prod/blackbox.yml:/etc/blackbox/blackbox.yml:ro
       - ./services/mqtt-bridge/certs/ca.crt:/etc/blackbox/ca.crt:ro
     restart: unless-stopped
-    profiles:
-      - obs
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.20.1
     container_name: hydro-prod-postgres-exporter
     networks: [hydro_prod]
     environment:
       DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-hydro}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-hydro}?sslmode=disable
-    depends_on:
-      db:
-        condition: service_healthy
     restart: unless-stopped
-    profiles:
-      - obs
   redis-exporter:
     image: oliver006/redis_exporter:v1.87.0
     container_name: hydro-prod-redis-exporter
@@ -486,17 +479,15 @@ services:
     environment:
       REDIS_ADDR: redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
-    depends_on:
-      redis:
-        condition: service_healthy
     restart: unless-stopped
-    profiles:
-      - obs
   prometheus:
     image: prom/prometheus:v3.13.1
     container_name: hydro-prod-prometheus
     networks: [hydro_prod]
+    environment:
+      - HYDRO_SITE_ID=${HYDRO_SITE_ID:-}
     command:
+      - '--rules.alert.resend-delay=10s'
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
       - '--storage.tsdb.retention.time=15d'
@@ -508,19 +499,6 @@ services:
       - prometheus_data:/prometheus
     expose:
       - "9090"
-    depends_on:
-      automation-engine:
-        condition: service_healthy
-      mqtt-bridge:
-        condition: service_healthy
-      history-logger:
-        condition: service_healthy
-      postgres-exporter:
-        condition: service_started
-      redis-exporter:
-        condition: service_started
-      blackbox:
-        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
       interval: 30s
@@ -528,8 +506,6 @@ services:
       retries: 3
       start_period: 30s
     restart: unless-stopped
-    profiles:
-      - obs
   grafana:
     image: grafana/grafana:11.5.2
     container_name: hydro-prod-grafana
@@ -570,6 +546,11 @@ services:
     entrypoint: ["/bin/sh", "/etc/alertmanager/entrypoint.sh"]
     environment:
       - ALERTMANAGER_WEBHOOK_SECRET=${ALERTMANAGER_WEBHOOK_SECRET:?ALERTMANAGER_WEBHOOK_SECRET must be set}
+      - ALERTMANAGER_EXTERNAL_REQUIRED=1
+      - ALERTMANAGER_EXTERNAL_URL=${ALERTMANAGER_EXTERNAL_URL:-}
+      - ALERTMANAGER_EXTERNAL_TOKEN=${ALERTMANAGER_EXTERNAL_TOKEN:-}
+    tmpfs:
+      - /tmp:mode=1777
     command:
       - '--config.file=/etc/alertmanager/config.yml'
       - '--storage.path=/alertmanager'
@@ -579,11 +560,6 @@ services:
       - alertmanager_data:/alertmanager
     expose:
       - "9093"
-    depends_on:
-      prometheus:
-        condition: service_healthy
-      laravel:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9093/-/ready"]
       interval: 30s
@@ -591,8 +567,6 @@ services:
       retries: 3
       start_period: 20s
     restart: unless-stopped
-    profiles:
-      - obs
   digital-twin:
     build:
       context: ./services

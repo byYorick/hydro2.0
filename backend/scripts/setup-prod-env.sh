@@ -170,11 +170,15 @@ NODE_SECRET_WRAP_PASSPHRASE=${NODE_SECRET_WRAP_PASSPHRASE}
 GRAFANA_ADMIN_USER=admin
 GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
 ALERTMANAGER_WEBHOOK_SECRET=${ALERTMANAGER_WEBHOOK_SECRET}
+HYDRO_SITE_ID=${PUBLIC_HOST}
+ALERTMANAGER_EXTERNAL_URL=
+ALERTMANAGER_EXTERNAL_TOKEN=
 EOF
 
 mv "$staging/env" "${ENV_FILE}"
 echo "Записано ${ENV_FILE} и MQTT bundle ${bundle_name}."
-echo "Production env готов. Дальше:"
+echo "До запуска укажите HYDRO_SITE_ID, внешний HTTPS-приёмник ALERTMANAGER_EXTERNAL_URL и его отдельный ALERTMANAGER_EXTERNAL_TOKEN."
+echo "Проверьте независимое наблюдение за HydroSiteHeartbeat. Затем:"
 echo "  1. Проверьте домены в ${ENV_FILE} (REVERB_ALLOWED_ORIGINS, SANCTUM_STATEFUL_DOMAINS)"
 echo "  2. make prod-check"
 echo "  3. make prod-up"

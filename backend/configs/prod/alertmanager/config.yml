@@ -1,19 +1,30 @@
 global:
   resolve_timeout: 5m
 
-# Доставка алертов наружу: только Laravel webhook (Bearer из /alertmanager/webhook_token).
-# SMTP/Telegram receivers намеренно не используются — операторские уведомления через Laravel AlertService.
-
+# Direct HTTPS delivery and Laravel are independent routes.
+# Only the external watchdog receives the heartbeat.
 templates:
   - '/etc/alertmanager/templates/*.tmpl'
 
 route:
   receiver: 'default-receiver'
-  group_by: ['alertname', 'severity']
+  group_by: ['site', 'alertname', 'severity']
   group_wait: 10s
   group_interval: 10s
   repeat_interval: 12h
   routes:
+    - matchers:
+        - 'alertname="HydroSiteHeartbeat"'
+      receiver: 'external'
+      group_wait: 0s
+      group_interval: 5s
+      repeat_interval: 10s
+    - matchers:
+        - 'severity="critical"'
+      receiver: 'external'
+      group_wait: 2s
+      group_interval: 5s
+      continue: true
     - match:
         severity: critical
       receiver: 'critical-receiver'
@@ -23,6 +34,16 @@ route:
       receiver: 'warning-receiver'
 
 receivers:
+  - name: 'external'
+    webhook_configs:
+      - url_file: /tmp/hydro-external-url
+        send_resolved: true
+        http_config:
+          follow_redirects: false
+          authorization:
+            type: Bearer
+            credentials_file: /tmp/hydro-external-token
+
   - name: 'default-receiver'
     webhook_configs:
       - url: 'http://laravel:80/api/alerts/webhook'
@@ -30,7 +51,7 @@ receivers:
         http_config:
           authorization:
             type: Bearer
-            credentials_file: /alertmanager/webhook_token
+            credentials_file: /tmp/hydro-laravel-token
 
   - name: 'critical-receiver'
     webhook_configs:
@@ -39,7 +60,7 @@ receivers:
         http_config:
           authorization:
             type: Bearer
-            credentials_file: /alertmanager/webhook_token
+            credentials_file: /tmp/hydro-laravel-token
 
   - name: 'warning-receiver'
     webhook_configs:
@@ -48,7 +69,7 @@ receivers:
         http_config:
           authorization:
             type: Bearer
-            credentials_file: /alertmanager/webhook_token
+            credentials_file: /tmp/hydro-laravel-token
 
 inhibit_rules:
   - source_match:

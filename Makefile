@@ -67,7 +67,7 @@ help:
 	@echo "Production (backend/docker-compose.prod.yml + backend/.env.prod):"
 	@echo "  prod-setup        - generate backend/.env.prod and MQTT passwords"
 	@echo "  prod-check        - validate prod env and docker compose config"
-	@echo "  prod-up           - start production stack (без Grafana/Prometheus; COMPOSE_PROFILES=obs)"
+	@echo "  prod-up           - start production stack (мониторинг включён, для Grafana COMPOSE_PROFILES=obs)"
 	@echo "  prod-down         - stop production stack"
 	@echo "  prod-migrate      - run Laravel migrations in prod"
 	@echo "  prod-seed         - seed base users (PROD_SEEDER_CLASS=$(PROD_SEEDER_CLASS))"
@@ -125,7 +125,7 @@ ensure-dev-secrets:
 # Код Laravel/Python уже bind-mount — пересборка образа не нужна.
 # --pull missing: не дёргать :latest в registry, если образ уже есть.
 # digital-twin/node-sim-manager — profile sim; feature-builder — profile ml;
-# Grafana/Prometheus/alertmanager/exporters — profile obs.
+# Dev only: Grafana/Prometheus/alertmanager/exporters — profile obs.
 up: ensure-dev-secrets
 	@$(DOCKER_COMPOSE) -f $(BACKEND_COMPOSE_FILE) up -d --pull missing
 
