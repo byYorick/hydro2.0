@@ -1813,32 +1813,10 @@ static void handle_virtual_irrigation_estop(bool pressed) {
         return;
     }
 
+    /* Как production storage_irrigation: отпускание снимает защёлку и не включает актуаторы снова. */
     s_virtual_irrig_estop.active = false;
-    if (s_virtual_irrig_estop.restore_valid) {
-        int64_t pause_ms = get_timestamp_ms() - s_virtual_irrig_estop.pressed_at_ms;
-        int64_t pause_sec = pause_ms > 0 ? ((pause_ms + 999LL) / 1000LL) : 0;
-
-        s_virtual_state.main_pump_on = s_virtual_irrig_estop.pump_main_on;
-        s_virtual_state.valve_clean_fill_on = s_virtual_irrig_estop.valve_clean_fill_on;
-        s_virtual_state.valve_clean_supply_on = s_virtual_irrig_estop.valve_clean_supply_on;
-        s_virtual_state.valve_solution_fill_on = s_virtual_irrig_estop.valve_solution_fill_on;
-        s_virtual_state.valve_solution_supply_on = s_virtual_irrig_estop.valve_solution_supply_on;
-        s_virtual_state.valve_irrigation_on = s_virtual_irrig_estop.valve_irrigation_on;
-        s_virtual_state.valve_drain_on = s_virtual_irrig_estop.valve_drain_on;
-        s_virtual_state.tank_fill_on = s_virtual_irrig_estop.tank_fill_on;
-        s_virtual_state.tank_drain_on = s_virtual_irrig_estop.tank_drain_on;
-        s_virtual_state.irrigation_on = s_virtual_irrig_estop.irrigation_on;
-        s_virtual_state.clean_fill_stage_active = s_virtual_irrig_estop.clean_fill_stage_active;
-        s_virtual_state.solution_fill_stage_active = s_virtual_irrig_estop.solution_fill_stage_active;
-        s_virtual_state.clean_max_latched = s_virtual_irrig_estop.clean_max_latched;
-        s_virtual_state.solution_max_latched = s_virtual_irrig_estop.solution_max_latched;
-        s_virtual_state.clean_fill_started_at = s_virtual_irrig_estop.clean_fill_started_at > 0
-            ? (s_virtual_irrig_estop.clean_fill_started_at + pause_sec)
-            : 0;
-        s_virtual_state.solution_fill_started_at = s_virtual_irrig_estop.solution_fill_started_at > 0
-            ? (s_virtual_irrig_estop.solution_fill_started_at + pause_sec)
-            : 0;
-    }
+    s_virtual_irrig_estop.restore_valid = false;
+    stop_all_virtual_irrigation_paths();
 }
 
 static void sync_virtual_irrigation_runtime(bool force_initial_level_events) {
