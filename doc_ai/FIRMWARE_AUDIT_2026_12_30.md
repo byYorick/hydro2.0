@@ -1,8 +1,9 @@
 # Аудит прошивок Hydro 2.0
 
 **Дата:** 2026-12-30  
-**База:** `main` @ `14fd6f02`  
-**Статус:** аудит и план исполнения
+**База аудита:** `main` @ `14fd6f02`  
+**Закрытие прохода:** `main` @ `055c7f84`  
+**Статус:** пункты 1–19 закрыты в коде и контрактных документах; аппаратная приёмка остаётся на стенде
 
 Поведение runtime сверено с кодом. Контракты MQTT, команд и NodeConfig не ослабляются.
 
@@ -11,67 +12,73 @@
 Ноды: `ph_node`, `ec_node`, `climate_node`, `pump_node`, `light_node`, `relay_node`, `storage_irrigation_node`, `test_node`.  
 Общий код: `firmware/nodes/common/components`, включая `node_framework`, драйверы, датчики, Wi-Fi, MQTT, NVS, setup portal.
 
-Сборка CI: `espressif/idf:release-v5.5`. На 2026-12-30 последний патч линии 5.5 — **v5.5.7**. Линии 6.x — отдельный мажор, в этот проход не входят.
+Сборка CI: `espressif/idf:v5.5.7`. До этого прохода CI собирал `espressif/idf:release-v5.5`. Линии 6.x — отдельный мажор, в этот проход не входят.
 
 ## Что уже держит инварианты
 
 - HMAC команд, окно `ts` 10 с, отказ без синхронизации времени.
 - `run_pump duration_ms=0` останавливает насос на ph/ec/pump/storage.
-- E-STOP на ph/ec/pump/storage/climate-форточках: выходы OFF, отпускание не восстанавливает состояние.
-- Link-loss гасит актуаторы через safe-mode callback, без auto-resume GPIO.
+- E-STOP на ph/ec/pump/storage/climate/relay: выходы OFF, отпускание не восстанавливает состояние.
+- Link-loss гасит актуаторы через safe-mode callback, без auto-resume GPIO. Пока latch жив, ON отвергается.
 - Dose limit fail-closed, лимит длительности дозы.
-- Подпись NodeConfig по wire-байтам, rollback `ts`, latch после проверенной подписи.
+- Подпись NodeConfig по wire-байтам, rollback `ts`, latch только после реальной проверки.
 - Boot path pump/relay ставит выходы в OFF после `gpio_config`.
+- Task WDT panic включён: зависание перезагружает ноду, boot path гасит актуаторы.
 - OTA в runtime нет. Таблицы разделов — только `factory`. Это совпадает со статусом `planned` в `OTA_UPDATE_PROTOCOL.md`.
 
-## Находки
+## Находки и статус
 
 ### Критичные
 
 1. **climate_node, E-STOP не гасит нагрев и PWM.**  
-   `estop_safe_state` в `climate_node_control.c:332` вызывает только `control_tick`, который останавливает форточки и вытяжку. Полный OFF реле/PWM есть только в safe-mode callback `climate_node_framework_integration.c:718`.  
-   `handle_set_relay` (`:250`) и `handle_set_pwm` (`:302`) не проверяют `actuator_failsafe_is_latched()`. Команда ON проходит при зажатом E-STOP.
+   **Закрыто** (`b866ac1d`, `f0fad0cc`). `estop_safe_state` вызывает `climate_node_force_all_actuators_off`. Реле и PWM гасятся через драйверы, без разбора NodeConfig. ON и `duty>0` отвергаются при E-STOP и при latch link-loss.
 
 2. **ec_node, температурная компенсация EC не получает температуру раствора.**  
-   `ec_node_framework_integration.c:171` читает `config_storage_get_last_temperature`. Запись `config_storage_set_last_temperature` нигде не вызывается. Компенсация остаётся около 25 °C. На ec_node нет опроса DS18B20. GPIO 27 на этой плате занят насосом B, копировать пин ph_node нельзя.
+   **Закрыто** (`86173a4a`). DS18B20 на GPIO 4, свежая температура пишется в `config_storage_set_last_temperature`.
 
 ### Высокие
 
-3. **relay_node без аппаратного E-STOP.** Реле `fill_valve` / `water_control` / `drain_valve` включаются по MQTT. Link-loss гасит их через safe-mode, локальной кнопки нет. `relay_node_framework_integration.c` не подключает `actuator_failsafe`.
+3. **relay_node без аппаратного E-STOP.** **Закрыто** (`3a29caf1`). GPIO 4, active-low.
 
-4. **relay_node, сбой auto-off оставляет реле ON.** `relay_node_schedule_auto_off` при ошибке таймера только пишет лог (`:247-279`). Обработчик всё равно отвечает `ACK` (`:543-545`).
+4. **relay_node, сбой auto-off оставляет реле ON.** **Закрыто** (`3a29caf1`). Если таймер не взведён, реле сразу OPEN, ответ `ERROR`.
 
-5. **test_node восстанавливает полив после E-STOP.** `test_node_app.c:1816-1841` возвращает насос и клапаны из снимка. Production `storage_irrigation_fw_fail_safe.c` этого не делает.
+5. **test_node восстанавливает полив после E-STOP.** **Закрыто** (`07eda84a`).
 
-6. **pump_node, неинициализированный `wifi_manager_config_t`.** `pump_node_init.c:192-204` задаёт только ssid/password. Поля reconnect читаются из стека.
+6. **pump_node, неинициализированный `wifi_manager_config_t`.** **Закрыто** (`4eb20d6e`).
 
-7. **Wi-Fi backoff спит в event handler.** `wifi_manager.c:112` вызывает `vTaskDelay` до 60 с внутри обработчика WIFI_EVENT.
+7. **Wi-Fi backoff спит в event handler.** **Закрыто** (`7621f83a`). Reconnect без `vTaskDelay` в обработчике WIFI_EVENT.
 
-8. **Task WDT без panic.** `node_framework.c:154` ставит `trigger_panic = false`. При `CONFIG_ESP_TASK_WDT_INIT` `node_watchdog.c:48` не меняет уже поднятый TWDT. В committed/default sdkconfig panic выключен. Зависшая задача не гарантирует reboot и boot-OFF.
+8. **Task WDT без panic.** **Закрыто** (`88f7c3dc`). `trigger_panic = true`, `CONFIG_ESP_TASK_WDT_PANIC=y` на всех нодах.
 
-9. **relay_node отключает проверку переполнения стека.** `relay_node/sdkconfig.defaults:91` — `CONFIG_FREERTOS_CHECK_STACKOVERFLOW_NONE`.
+9. **relay_node отключает проверку переполнения стека.** **Закрыто** (`88f7c3dc`). Canary включён.
 
-10. **EC calibrate отвечает DONE до конца калибровки модуля.** `trema_ec_calibrate` (`trema_ec.c:530`) возвращает успех сразу после записи команды. У pH есть ожидание и проверка `CALC_ERR`.
+10. **EC calibrate отвечает DONE до конца калибровки модуля.** **Закрыто** (`eda40311`). Ожидание завершения и `CALC_ERR`.
 
 ### Средние
 
-11. Подпись конфига при пустом секрете не проверяется, но после apply latch `cfg_sig_req` всё равно ставится (`node_config_handler.c:341-453`). Первая выдача без секрета нужна, запирать узел по непроверенной подписи нельзя.
+11. Latch подписи при пустом секрете. **Закрыто** (`5479f058`). Latch только после реальной проверки.
 
-12. `TIMEOUT` нормализуется в `ERROR` (`node_command_handler.c:167`). Кэш идемпотентности хранит только `DONE`/`ERROR` (`:1360`).
+12. `TIMEOUT` нормализуется в `ERROR`, кэш хранит только `DONE`/`ERROR`. **Закрыто** (`5bc13063`). `TIMEOUT` канонический, кэш хранит все терминальные статусы.
 
-13. После time sync retained `status=ONLINE` не публикуется сразу (`mqtt_manager.c:1386`). У climate/light нет периодического status task.
+13. После time sync retained `status=ONLINE` не публикуется сразу. **Закрыто** (`caff8621`). Периодический status task на climate/light по-прежнему отсутствует: это наблюдаемость, не контур безопасности. retained ONLINE после time sync закрывает исходный отказ.
 
-14. В safe_mode нельзя послать `run_pump` с `duration_ms=0` (`node_safe_mode_policy.c`). OFF реле уже разрешён.
+14. В safe_mode нельзя послать `run_pump` с `duration_ms=0`. **Закрыто** (`5bc13063`). Stop насоса разрешён.
 
-15. storage_irrigation блокирует ON при link-loss только пока MQTT не подключён (`storage_irrigation_fw_commands.c:145`). Пока latch жив, ON должен быть запрещён независимо от MQTT.
+15. storage_irrigation блокирует ON при link-loss только пока MQTT не подключён. **Закрыто** (`d60e3d72`). Дополнительно (`f0fad0cc`) pump/relay/PWM драйверы отвергают ON, пока жив общий latch link-loss.
 
-16. `pump_driver_force_deenergize` при занятом mutex оставляет внутренний state «running» (`pump_driver.c:727`). `pump_driver_emergency_stop` при timeout mutex не трогает GPIO (`:746`).
+16. `pump_driver_force_deenergize` / `emergency_stop` при занятом mutex. **Закрыто** (`1b34442f`). GPIO гасится без mutex. Аналогично (`f0fad0cc`) реле и PWM climate_node.
 
-17. `light_node` в channel map пишет metric `LIGHT`, телеметрия публикует `LIGHT_INTENSITY`.
+17. `light_node` metric `LIGHT` vs `LIGHT_INTENSITY`. **Закрыто** (`ccd5b9a9`).
 
-18. Документы всё ещё называют Config HMAC planned. Runtime уже проверяет полный payload.
+18. Документы называли Config HMAC planned. **Закрыто** (`d19793eb`, `055c7f84`). Runtime проверяет полный payload; канон, skill и `firmware/NODE_CONFIG_SPEC.md` совпадают с кодом.
 
-19. Flash size в defaults climate/pump/relay не везде зафиксирован как 4MB, factory 1792K при этом влезает и в 2MB. Профиль должен быть единым: 4MB.
+19. Flash size 4MB в defaults climate/pump/relay. **Закрыто** (`88f7c3dc`). Профиль единый: 4MB, factory 1792K.
+
+### Дополнительно закрыто в этом продолжении
+
+20. **Реле и PWM climate не гасились при занятом mutex; climate OFF зависел от разбора NodeConfig.** **Закрыто** (`f0fad0cc`). Emergency stop пишет безопасный GPIO/duty до mutex.
+
+21. **Медианный фильтр pH выделял память на каждом измерении.** **Закрыто** (`f87f5bc6`). Буфер статический.
 
 ### Не входит в этот проход
 
@@ -80,31 +87,35 @@
 - INA209 calibration register: нужна сверка шунта на плате, иначе можно ухудшить порог сухого хода.
 - Dual-slot NVS и шифрование flash.
 - Hostname в setup portal и Android `/api/provision`.
+- Периодический MQTT status на climate_node и light_node.
+- Аппаратная прошивка и стендовая проверка E-STOP/EC/link-loss: код и CI это не закрывают.
 
 ## Решения
 
-- Исправить пункты 1–17 в коде, каждый пункт отдельным коммитом в `main`.
-- Пункт 18 — обновить контрактные документы вместе с уже существующим runtime, без смены wire-формата.
-- ESP-IDF: закрепить CI на `espressif/idf:v5.5.7`. Мажор 6.x не брать.
-- OTA не включать. Обновление и откат — USB, шаги в `HARDWARE_PRODUCTION_CHECKLIST.md`.
-- Совместимость: старые ноды без новой прошивки продолжают работать. Новые отказы (E-STOP, auto-off, подпись) только ужесточают fail-closed.
+- Пункты 1–17 и 19 исправлены в коде, отдельные коммиты в `main`.
+- Пункт 18 — контрактные документы совпадают с runtime, wire-формат не менялся.
+- ESP-IDF: CI закреплён на `espressif/idf:v5.5.7`. Мажор 6.x не брать.
+- OTA не включать. Подпись образов и anti-rollback eFuse не внедрять, пока нет dual-slot OTA и отдельного ключа. Обновление и откат — USB, шаги в `HARDWARE_PRODUCTION_CHECKLIST.md`.
+- Совместимость: старые ноды без новой прошивки продолжают работать. Новые отказы (E-STOP, auto-off, подпись, latch link-loss) только ужесточают fail-closed.
 
-## План исполнения
+## Проверки этого продолжения
 
-1. climate_node: полный OFF на E-STOP и запрет ON/`duty>0` при latch.
-2. relay_node: E-STOP GPIO 4, запрет ON, fail-closed auto-off.
-3. test_node: после E-STOP не восстанавливать полив.
-4. pump_node: нулевая инициализация Wi-Fi config.
-5. Wi-Fi reconnect без сна в event handler.
-6. ec_node: DS18B20 на GPIO 4, запись температуры, компенсация по свежему измерению.
-7. EC calibrate: ждать завершения и `CALC_ERR`.
-8. Config latch только после реальной проверки подписи.
-9. `TIMEOUT` и полный кэш терминальных статусов.
-10. `status=ONLINE` сразу после time sync.
-11. safe_mode разрешает stop насоса.
-12. link-loss latch запрещает ON без оглядки на MQTT.
-13. Синхронизация pump state после force deenergize; emergency stop гасит GPIO без mutex.
-14. Task WDT panic и canary stack на actuator-нодах; flash 4MB в defaults.
-15. light metric `LIGHT_INTENSITY`.
-16. Документы HMAC, чеклист прошивки и отката, пин ESP-IDF v5.5.7.
-17. Сборка всех нод, host-тесты, protocol/node-sim, размеры, полный CI.
+- Host-тесты: `bash tools/ci/test_firmware_host.sh`.
+- Контрактные тесты: schemas, runtime parity, `run_contract_tests.sh` — 96 passed.
+- Локальная сборка ESP-IDF 5.5.7 всех восьми целей.
+- CI `ci` и `Protocol Contract Tests` на `055c7f84` — green.
+
+Размер образа CI (`idf.py size`, байт), `d350f30a` → `055c7f84`:
+
+| Нода | Было | Стало | Δ |
+|---|---:|---:|---:|
+| ph_node | 985579 | 986031 | +452 |
+| ec_node | 983251 | 983707 | +456 |
+| pump_node | 1115105 | 1115617 | +512 |
+| storage_irrigation_node | 1034611 | 1034859 | +248 |
+| climate_node | 1192909 | 1193989 | +1080 |
+| light_node | 1223092 | 1223280 | +188 |
+| relay_node | 1007475 | 1008091 | +616 |
+| test_node | 1260605 | 1260605 | 0 |
+
+Все образы остаются внутри factory 1792K.
