@@ -142,7 +142,7 @@ esp_err_t handle_set_relay(const char *channel, const cJSON *params, cJSON **res
         );
         return ESP_ERR_INVALID_STATE;
     }
-    if (target_state && storage_irrigation_node_is_link_loss_latched() && !mqtt_manager_is_connected()) {
+    if (target_state && storage_irrigation_node_is_link_loss_latched()) {
         xSemaphoreGive(g_actuator_mutex);
         *response = node_command_handler_create_response(
             cmd_id,
