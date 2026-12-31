@@ -662,3 +662,34 @@ async def test_dose_rechecks_frozen_calibration_before_http(change: str) -> None
         assert not hl.calls
     finally:
         await _cleanup(prefix)
+
+
+@pytest.mark.asyncio
+async def test_calibration_read_works_under_ae_runtime_role():
+    """The migration owner can take row locks that the AE role cannot."""
+    from hashlib import sha256
+
+    from ae3lite.infrastructure.repositories.command_persistence_authority import CommandPersistenceAuthority
+    from common.db import get_pool
+
+    prefix = f"ae3-dose-role-{uuid4().hex}"
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    try:
+        gh = await _insert_greenhouse(prefix)
+        zone = await _insert_zone(prefix, greenhouse_id=gh)
+        task_id = await _insert_task(zone, prefix=prefix, task_status="running", now=now)
+        dose = await _planned_dose(zone)
+        pipeline = CommandPublishPipeline(command_repository=PgAeCommandRepository(), history_logger_client=AsyncMock())
+        ae_command_id, *_ = await pipeline.allocate_command(
+            task=_mock_task(task_id, zone), command=dose, command_payload=dict(dose.payload),
+            now=now, planner_step="dose:1",
+        )
+        pool = await get_pool()
+        async with pool.acquire() as conn, conn.transaction():
+            database = await conn.fetchval("SELECT current_database()")
+            role = "hydro_" + sha256(database.encode()).hexdigest()[:12] + "_ae"
+            await conn.execute(f'SET LOCAL ROLE "{role}"')
+            assert not await conn.fetchval("SELECT has_table_privilege('pump_calibrations', 'UPDATE')")
+            assert await CommandPersistenceAuthority._dose_calibration_valid(conn, zone, ae_command_id)
+    finally:
+        await _cleanup(prefix)

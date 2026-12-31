@@ -133,10 +133,11 @@ class CommandPersistenceAuthority:
     async def _dose_calibration_valid(conn: Any, zone_id: int, ae_command_id: int) -> bool:
         # Select the current version *before* comparing its ID, so a newer calibration
         # supersedes an older one even when both remain active with identical rates.
-        # Evaluate the deadline after acquiring the locks, not at transaction start.
+        # Only the task and command are locked. The AE runtime role can read but
+        # cannot lock configuration rows. Use a fresh snapshot after reservation.
         return await conn.fetchval(
             """
-            WITH locked AS MATERIALIZED (
+            WITH current_pump AS (
                 SELECT c.payload->'_ae3_dose_context' AS context,
                        c.payload->'params'->'duration_ms' AS duration,
                        nc.config->>'ml_per_second' AS node_rate,
@@ -151,10 +152,9 @@ class CommandPersistenceAuthority:
                   AND (p.valid_to IS NULL OR p.valid_to > statement_timestamp())
                 ORDER BY p.valid_from DESC, p.id DESC
                 LIMIT 1
-                FOR SHARE OF n, nc, p
             )
             SELECT EXISTS (
-                SELECT 1 FROM locked
+                SELECT 1 FROM current_pump
                 WHERE context @> jsonb_build_object(
                     'pump_calibration_id', id, 'node_channel_id', channel_id,
                     'ml_per_sec', ml_per_sec, 'calibration_component', component
