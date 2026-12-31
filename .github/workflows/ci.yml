@@ -349,8 +349,8 @@ jobs:
           name: vitest-coverage
           path: backend/laravel/coverage
           retention-days: 7
-      - name: Install Playwright
-        run: npx playwright install --with-deps
+      - name: Install Playwright headless Chromium
+        run: npx playwright install --with-deps --only-shell chromium
       - name: E2E (Playwright)
         env:
           APP_ENV: testing
