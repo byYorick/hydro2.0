@@ -37,6 +37,8 @@ class ZoneSnapshotPumpCalibration:
         if row.get("calibration_ml_per_sec") is not None:
             result.update(
                 {
+                    "pump_calibration_id": row.get("calibration_id"),
+                    "node_channel_id": row.get("node_channel_id"),
                     "ml_per_sec": self._ports.to_float(row.get("calibration_ml_per_sec")),
                     "k_ms_per_ml_l": self._ports.to_float(row.get("calibration_k_ms_per_ml_l")),
                     "component": row.get("calibration_component"),

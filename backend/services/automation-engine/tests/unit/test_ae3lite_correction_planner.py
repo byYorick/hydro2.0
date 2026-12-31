@@ -87,7 +87,7 @@ def test_build_dose_plan_selects_npk_component_for_solution_fill_policy() -> Non
             "ec_npk": {
                 "node_uid": "ec-node",
                 "channel": "pump_a",
-                "calibration": {"ml_per_sec": 10.0},
+                "calibration": {"ml_per_sec": 10.0, "pump_calibration_id": 41, "node_channel_id": 8},
             },
             "ec_calcium": {
                 "node_uid": "ec-node",
@@ -104,6 +104,9 @@ def test_build_dose_plan_selects_npk_component_for_solution_fill_policy() -> Non
     assert dose_plan.ec_channel == "pump_a"
     assert dose_plan.ec_amount_ml == 5.0
     assert dose_plan.ec_duration_ms == 500
+    assert dose_plan.ec_calibration == {
+        "pump_calibration_id": 41, "node_channel_id": 8, "calibration_component": None, "ml_per_sec": 10.0,
+    }
 
 
 def test_build_dose_plan_uses_process_calibration_and_min_effective_ml() -> None:
@@ -137,7 +140,10 @@ def test_build_dose_plan_uses_process_calibration_and_min_effective_ml() -> None
         ph_down_actuator={
             "node_uid": "ph-node",
             "channel": "ph_down_pump",
-            "calibration": {"ml_per_sec": 8.0, "min_effective_ml": 0.5},
+            "calibration": {
+                "ml_per_sec": 8.0, "min_effective_ml": 0.5, "pump_calibration_id": 42,
+                "node_channel_id": 9, "component": "ph_down",
+            },
         },
     )
 
@@ -145,6 +151,9 @@ def test_build_dose_plan_uses_process_calibration_and_min_effective_ml() -> None
     assert dose_plan.ph_channel == "ph_down_pump"
     assert dose_plan.ph_amount_ml == 0.5
     assert dose_plan.ph_duration_ms == 62
+    assert dose_plan.ph_calibration == {
+        "pump_calibration_id": 42, "node_channel_id": 9, "calibration_component": "ph_down", "ml_per_sec": 8.0,
+    }
 
 
 def test_build_dose_plan_discards_ph_dose_when_min_effective_exceeds_gap_cap() -> None:

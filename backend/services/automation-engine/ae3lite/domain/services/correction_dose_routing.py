@@ -18,9 +18,28 @@ class RoutedDose:
 
 def route_dose_plan(*, corr: CorrectionState, dose_plan: DosePlan) -> RoutedDose | None:
     """Preserve pending-pH priority and the persisted dose metadata shape."""
+    # Pick direction. When the previous observation window left a pending
+    # pH dose (prioritize_pending_ph), we must honour it before EC so we
+    # don't invalidate the EC observation by shifting pH mid-window.
+    prioritize_pending_ph = (corr.needs_ph_up or corr.needs_ph_down) and (
+        dose_plan.needs_ph_up or dose_plan.needs_ph_down
+    )
     # Save dose plan into correction state.
     ec_dose_sequence_json: str | None = None
-    if dose_plan.ec_dose_sequence:
+    if prioritize_pending_ph or not dose_plan.needs_ec:
+        if dose_plan.ph_calibration or (
+            dose_plan.ph_requested_ml and dose_plan.ph_requested_ml != dose_plan.ph_amount_ml
+        ):
+            ec_dose_sequence_json = json.dumps(
+                {
+                    "_kind": "ph_dose_meta",
+                    **({"calibration": dose_plan.ph_calibration} if dose_plan.ph_calibration else {}),
+                    "requested_ml": dose_plan.ph_requested_ml,
+                    "effective_ml": dose_plan.ph_amount_ml,
+                },
+                separators=(",", ":"),
+            )
+    elif dose_plan.ec_dose_sequence:
         ec_dose_sequence_json = json.dumps(
             [
                 {
@@ -30,12 +49,13 @@ def route_dose_plan(*, corr: CorrectionState, dose_plan: DosePlan) -> RoutedDose
                     "amount_ml": s.amount_ml,
                     "requested_ml": s.requested_ml if s.requested_ml is not None else s.amount_ml,
                     "duration_ms": s.duration_ms,
+                    **({"calibration": s.calibration} if s.calibration else {}),
                 }
                 for s in dose_plan.ec_dose_sequence
             ],
             separators=(",", ":"),
         )
-    elif dose_plan.needs_ec:
+    else:
         ec_dose_sequence_json = json.dumps(
             {
                 "component": dose_plan.ec_component or "single",
@@ -44,17 +64,7 @@ def route_dose_plan(*, corr: CorrectionState, dose_plan: DosePlan) -> RoutedDose
                 "amount_ml": dose_plan.ec_amount_ml,
                 "requested_ml": dose_plan.ec_requested_ml or dose_plan.ec_amount_ml,
                 "duration_ms": dose_plan.ec_duration_ms,
-            },
-            separators=(",", ":"),
-        )
-    elif (dose_plan.needs_ph_up or dose_plan.needs_ph_down) and (
-        dose_plan.ph_requested_ml and dose_plan.ph_requested_ml != dose_plan.ph_amount_ml
-    ):
-        ec_dose_sequence_json = json.dumps(
-            {
-                "_kind": "ph_dose_meta",
-                "requested_ml": dose_plan.ph_requested_ml,
-                "effective_ml": dose_plan.ph_amount_ml,
+                **({"calibration": dose_plan.ec_calibration} if dose_plan.ec_calibration else {}),
             },
             separators=(",", ":"),
         )
@@ -76,12 +86,6 @@ def route_dose_plan(*, corr: CorrectionState, dose_plan: DosePlan) -> RoutedDose
         ph_amount_ml=dose_plan.ph_amount_ml if dose_plan.ph_amount_ml else None,
     )
 
-    # Pick direction. When the previous observation window left a pending
-    # pH dose (prioritize_pending_ph), we must honour it before EC so we
-    # don't invalidate the EC observation by shifting pH mid-window.
-    prioritize_pending_ph = (corr.needs_ph_up or corr.needs_ph_down) and (
-        dose_plan.needs_ph_up or dose_plan.needs_ph_down
-    )
     selected_action: str | None = None
     decision_reason: str | None = None
     if prioritize_pending_ph:

@@ -1532,6 +1532,18 @@ ae_commands_task_planner_step_unpublished_idx UNIQUE (task_id, planner_step)
 
 `cmd_id` в `payload` стабилен для retry: `ae3-t{task_id}-z{zone_id}-s{step_no}`; при повторной попытке того же `planner_step` переиспользуется существующая строка и тот же `step_no`/`cmd_id`.
 
+Допуск новой dose (H21). В `ae_commands.payload._ae3_dose_context` хранятся
+`pump_calibration_id`, `node_channel_id`, `calibration_component` (возможен
+null) и `ml_per_sec` из снимка планирования. При наличии расхода в NodeConfig
+сохраняется также `node_ml_per_second`. До создания команды эти поля лежат
+в `calibration` выбранной дозы в `ae_tasks.corr_ec_dose_sequence_json`,
+отдельно для каждого компонента EC или в `ph_dose_meta` для pH.
+При резервировании проверяется
+действующая запись `pump_calibrations`. Повторная публикация NodeConfig
+не возобновляет отозванную, будущую или истёкшую калибровку и не заменяет
+калибровку с заданным сроком. Первичное заполнение канала без истории и
+обновление бессрочной версии сохранены.
+
 Локальный учёт dose (H20), без новых колонок.
 
 - В `_ae3_dose_context.ml_per_sec` фиксируется калибровка конкретной помпы

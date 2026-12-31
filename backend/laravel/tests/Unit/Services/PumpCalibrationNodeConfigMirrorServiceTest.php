@@ -124,4 +124,35 @@ class PumpCalibrationNodeConfigMirrorServiceTest extends TestCase
             'is_active' => true,
         ]);
     }
+
+    public function test_node_config_cannot_renew_or_replace_a_restricted_calibration(): void
+    {
+        $node = DeviceNode::factory()->create(['zone_id' => Zone::factory()->create()->id, 'type' => 'ec']);
+        $channel = NodeChannel::create([
+            'node_id' => $node->id,
+            'channel' => 'pump_a',
+            'type' => 'ACTUATOR',
+            'metric' => 'PUMP',
+            'config' => ['ml_per_second' => 2.5],
+        ]);
+        $service = app(PumpCalibrationNodeConfigMirrorService::class);
+        $id = DB::table('pump_calibrations')->insertGetId([
+            'node_channel_id' => $channel->id,
+            'ml_per_sec' => 2.0,
+            'valid_from' => now()->subDay(),
+        ]);
+
+        foreach ([
+            ['valid_to' => now()->subMinute()],
+            ['valid_to' => now()->addDay()],
+            ['valid_to' => null, 'is_active' => false],
+            ['valid_from' => now()->addDay(), 'is_active' => true],
+        ] as $changes) {
+            DB::table('pump_calibrations')->where('id', $id)->update($changes);
+            $rows = DB::table('pump_calibrations')->where('node_channel_id', $channel->id);
+            $before = $rows->get();
+            $this->assertFalse($service->syncActuatorChannel($channel, 'node_config_publish'));
+            $this->assertEquals($before, $rows->get());
+        }
+    }
 }

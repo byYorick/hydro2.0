@@ -855,6 +855,10 @@ async def test_zone_snapshot_read_model_and_planner_build_cycle_start_plan() -> 
         assert snapshot.pid_configs["ph"]["config"]["kp"] == 1.2
         assert pump_channel.role == "pump_main"
         assert pump_channel.node_channel_id == node_channel_id
+        assert pump_channel.pump_calibration["node_channel_id"] == node_channel_id
+        assert pump_channel.pump_calibration["pump_calibration_id"] == (await fetch(
+            "SELECT id FROM pump_calibrations WHERE node_channel_id=$1", node_channel_id,
+        ))[0]["id"]
         assert pump_channel.pump_calibration["ml_per_sec"] == 12.5
         assert pump_channel.pump_calibration["source"] == "manual_calibration"
 

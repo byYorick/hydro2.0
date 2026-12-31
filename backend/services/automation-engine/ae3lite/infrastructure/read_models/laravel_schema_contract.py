@@ -426,6 +426,7 @@ CHANNEL_BINDINGS = Table(
 PUMP_CALIBRATIONS = Table(
     name="pump_calibrations",
     columns=(
+        _col("id", "bigint", nullable=False),
         _col("node_channel_id", "bigint", nullable=False),
         _col("ml_per_sec", "numeric"),
         _col("k_ms_per_ml_l", "numeric"),

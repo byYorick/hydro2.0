@@ -13,7 +13,7 @@ from ae3lite.domain.services.correction_actuator_selection import (
     _resolve_ec_actuator,
 )
 from ae3lite.domain.services.correction_calibration import _absorb_dual_calibration_mismatches, _resolve_dose_duration
-from ae3lite.domain.services.correction_dose_plan import EcDoseStep
+from ae3lite.domain.services.correction_dose_plan import EcDoseStep, freeze_pump_calibration
 from ae3lite.domain.services.correction_math_defaults import _DEFAULT_MAX_EC_DOSE_ML
 from ae3lite.domain.services.correction_pid_math import (
     _compute_amount_ml,
@@ -42,6 +42,7 @@ class ECDosePlanningResult:
     ec_node_uid: str
     ec_requested_ml: float
     ec_retry_after: Optional[int]
+    pulse_calibration: Mapping[str, Any]
     pid_updates: dict[str, Any]
     dual_mismatch_collector: list[dict[str, Any]]
 
@@ -81,6 +82,7 @@ def plan_ec_dose(
     ec_dosing_mode = "single"
     pid_updates = dict(pid_updates)
     dual_mismatch_collector = list(dual_mismatch_collector)
+    pulse_calibration: Mapping[str, Any] = {}
     ec_retry_after = _retry_after(
         pid_entry=_pid_entry(pid_state, "ec"),
         min_interval_sec=_positive_int(controller_ec.get("min_interval_sec"), 0),
@@ -249,6 +251,7 @@ def plan_ec_dose(
                     seq.append(
                         EcDoseStep(
                             component=component,
+                            calibration=freeze_pump_calibration(calibration),
                             node_uid=node_uid,
                             channel=channel,
                             amount_ml=dose_ml,
@@ -386,10 +389,12 @@ def plan_ec_dose(
             elif ec_duration_reason:
                 ec_discarded_reason = ec_duration_reason
                 ec_discarded_details = ec_duration_details
+            pulse_calibration = freeze_pump_calibration(calibration)
             ec_needs = ec_duration_ms > 0
     else:
         ec_needs = False
     return ECDosePlanningResult(
+        pulse_calibration=pulse_calibration,
         ec_dosing_mode=ec_dosing_mode,
         ec_amount_ml=ec_amount_ml,
         ec_channel=ec_channel,

@@ -134,7 +134,7 @@ class CorrectionEcDoseExecutor:
                         payload={
                             "cmd": "dose",
                             "_ae3_dose_context": with_dose_rate(
-                                dose_context, self._calibration(actuators=actuators, item=item),
+                                dose_context, self._calibration(actuators=actuators, item=item), item.get("calibration"),
                             ),
                             "params": {
                                 "ml": float(item["amount_ml"]),
@@ -215,7 +215,7 @@ class CorrectionEcDoseExecutor:
                     payload={
                         "cmd": "dose",
                         "_ae3_dose_context": with_dose_rate(
-                            dose_context, self._calibration(actuators=actuators, item=item),
+                            dose_context, self._calibration(actuators=actuators, item=item), item.get("calibration"),
                         ),
                         "params": {
                             "ml": float(item["amount_ml"]),

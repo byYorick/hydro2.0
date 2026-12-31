@@ -65,6 +65,9 @@ def test_multi_sequential_splits_ec_gap_by_renormalized_ratios_excluding_npk() -
         "micro": _actuator("nd-mi", "pump_d"),
     }
 
+    for i, (component, pump) in enumerate(ec_actuators.items(), 1):
+        pump["calibration"].update(pump_calibration_id=i, node_channel_id=i+10, component=component)
+
     plan = planner.build_dose_plan(
         current_ph=6.0,
         current_ec=1.0,
@@ -85,6 +88,7 @@ def test_multi_sequential_splits_ec_gap_by_renormalized_ratios_excluding_npk() -
     assert plan.needs_ec is True
     assert plan.ec_component == "multi_sequential"
     assert len(plan.ec_dose_sequence) == 3
+    assert [step.calibration["pump_calibration_id"] for step in plan.ec_dose_sequence] == [1, 2, 3]
     components = [s.component for s in plan.ec_dose_sequence]
     assert components == ["calcium", "magnesium", "micro"]
 

@@ -125,3 +125,50 @@ class CommandPersistenceAuthority:
                 )
                 if changed is None:
                     raise CommandPublishError(f"dose_reservation_conflict: ae_command={ae_command_id}")
+                if reserved and not await self._dose_calibration_valid(conn, current, ae_command_id):
+                    # Roll back the reservation. There was no HTTP attempt or physical effect.
+                    raise CommandNotPublished(f"dose_calibration_invalid: ae_command={ae_command_id}")
+
+    @staticmethod
+    async def _dose_calibration_valid(conn: Any, zone_id: int, ae_command_id: int) -> bool:
+        # Select the current version *before* comparing its ID, so a newer calibration
+        # supersedes an older one even when both remain active with identical rates.
+        # Evaluate the deadline after acquiring the locks, not at transaction start.
+        return await conn.fetchval(
+            """
+            WITH locked AS MATERIALIZED (
+                SELECT c.payload->'_ae3_dose_context' AS context,
+                       c.payload->'params'->'duration_ms' AS duration,
+                       nc.config->>'ml_per_second' AS node_rate,
+                       nc.id AS channel_id, p.id, p.ml_per_sec, p.component, p.valid_to
+                FROM ae_commands c
+                JOIN nodes n ON n.zone_id = $1 AND n.uid = c.node_uid
+                JOIN node_channels nc ON nc.node_id = n.id AND lower(nc.channel) = c.channel
+                JOIN pump_calibrations p ON p.node_channel_id = nc.id
+                WHERE c.id = $2 AND COALESCE(nc.is_active, TRUE)
+                  AND upper(btrim(nc.type)) IN ('ACTUATOR', 'SERVICE')
+                  AND p.is_active AND p.valid_from <= statement_timestamp()
+                  AND (p.valid_to IS NULL OR p.valid_to > statement_timestamp())
+                ORDER BY p.valid_from DESC, p.id DESC
+                LIMIT 1
+                FOR SHARE OF n, nc, p
+            )
+            SELECT EXISTS (
+                SELECT 1 FROM locked
+                WHERE context @> jsonb_build_object(
+                    'pump_calibration_id', id, 'node_channel_id', channel_id,
+                    'ml_per_sec', ml_per_sec, 'calibration_component', component
+                )
+                  AND ml_per_sec > 0
+                  AND CASE WHEN node_rate IS NULL THEN context->>'node_ml_per_second' IS NULL
+                           WHEN pg_input_is_valid(node_rate, 'double precision')
+                           THEN to_jsonb(node_rate::double precision) = context->'node_ml_per_second'
+                           ELSE FALSE END
+                  AND CASE WHEN jsonb_typeof(duration) = 'number' AND duration::text ~ '^[1-9][0-9]*$'
+                           THEN valid_to IS NULL OR
+                                valid_to > clock_timestamp() + duration::text::double precision * INTERVAL '1 ms'
+                           ELSE FALSE END
+            )
+            """,
+            zone_id, ae_command_id,
+        )

@@ -256,6 +256,7 @@ class ZoneSnapshotLoader:
                         UPPER(COALESCE(nc.type, 'ACTUATOR')) AS channel_type,
                         LOWER(COALESCE(cb.role, '')) AS role,
                         nc.config AS channel_config,
+                        pc.id AS calibration_id,
                         pc.ml_per_sec AS calibration_ml_per_sec,
                         pc.k_ms_per_ml_l AS calibration_k_ms_per_ml_l,
                         pc.component AS calibration_component,
@@ -270,6 +271,7 @@ class ZoneSnapshotLoader:
                         ON cb.node_channel_id = nc.id
                     LEFT JOIN LATERAL (
                         SELECT
+                            p.id,
                             p.ml_per_sec,
                             p.k_ms_per_ml_l,
                             p.component,

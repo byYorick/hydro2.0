@@ -202,3 +202,13 @@ async def test_marker_cancellation_propagates_without_accounting_later_commands(
         )
     assert mark.await_count == 1
     logger.warning.assert_not_called()
+
+
+@pytest.mark.parametrize('pending_ph', [True, False])
+def test_frozen_calibration_follows_selected_dose(pending_ph):
+    ec = dict(pump_calibration_id=7, node_channel_id=12, calibration_component='npk', ml_per_sec=2.0)
+    ph = dict(pump_calibration_id=8, node_channel_id=15, calibration_component='ph_up', ml_per_sec=3.0)
+    plan = DosePlan(needs_ec=True, needs_ph_up=True, ec_calibration=ec, ph_calibration=ph)
+    result = route_dose_plan(corr=correction(needs_ph_up=pending_ph), dose_plan=plan)
+    meta = json.loads(result.correction.ec_dose_sequence_json)
+    assert meta['calibration'] == (ph if pending_ph else ec)

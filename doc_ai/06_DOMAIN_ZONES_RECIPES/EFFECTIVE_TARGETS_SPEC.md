@@ -146,7 +146,7 @@ execution — с compiled bundle; lighting photoperiod/start — колонки 
 | PID kp/ki/kd | bundle `zone.pid.{ph,ec}` | compiler / LiveEdit зоны | только bundle | nested `controllers` в ET — **legacy**, не AE3 SoT |
 | max_dose / min_interval | bundle `zone.correction.controllers.*` | compiler | bundle `correction_config` | nested ET controller — legacy |
 | process gains | bundle `zone.process_calibration` | compiler | snapshot/process_calibrations | — |
-| pump_calibration | NodeConfig / `actuators.pump_calibration` | калибровка узла | snapshot.actuators | UI калибровки |
+| pump_calibration | `pump_calibrations` для канала, сверка с NodeConfig | ID версии и канала, компонент и расход в плане | snapshot.actuators и проверка срока перед отправкой AE3 | UI калибровки |
 | `cycle.start_snapshot.phase` | document → bundle `cycle.start_snapshot` | `GrowCycleConfigSyncer` (первая фаза, **без** ph_*/ec_*) | **не читает** как химию | не UI; identity фазы/irrigation |
 
 PHP skip химии: `EffectiveTargetsService::isRecipePhaseChemicalTargetParameter`

@@ -4545,3 +4545,29 @@ async def test_observation_finalization_keeps_event_persist_limit_order(monkeypa
     else:
         assert await handler._finalize_observation_result(**args) is limit_outcome
         assert calls == ['event', 'persist', 'limit']
+
+
+async def test_corr_dose_ph_uses_persisted_calibration_after_restart(monkeypatch):
+    from ae3lite.domain.services.correction_dose_routing import route_dose_plan
+
+    calibration = {
+        "pump_calibration_id": 41, "node_channel_id": 12,
+        "ml_per_sec": 1.0, "node_ml_per_second": 1.0, "calibration_component": "ph_up",
+    }
+    routed = route_dose_plan(
+        corr=_base_corr(corr_step="corr_check"),
+        dose_plan=DosePlan(
+            needs_ph_up=True, ph_node_uid="ph-node", ph_channel="ph_up_pump",
+            ph_amount_ml=1.5, ph_requested_ml=1.5, ph_duration_ms=1500, ph_calibration=calibration,
+        ),
+    )
+    gateway = _MockGateway()
+    monkeypatch.setattr("ae3lite.application.handlers.correction.create_zone_event", AsyncMock())
+    await _make_handler(gateway=gateway).run(
+        task=_make_task(corr=routed.correction), plan=_MockPlan(), stage_def=None, now=NOW,
+    )
+    payload = gateway.calls[-1]["commands"][0].payload
+    assert payload["params"] == {"ml": 1.5, "duration_ms": 1500}
+    assert payload["_ae3_dose_context"] == {
+        "pid_type": "ph", "last_correction_kind": "ph_up", "hold_sec": 10, **calibration,
+    }

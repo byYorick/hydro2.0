@@ -17,8 +17,19 @@ def positive_number(value: Any) -> float | None:
     return number if isfinite(number) and number > 0 else None
 
 
-def with_dose_rate(context: Mapping[str, Any], rate: float) -> dict[str, Any]:
-    """Capture only usable calibration values, without modifying shared batch context."""
+def with_dose_rate(
+    context: Mapping[str, Any], rate: float, frozen: Any = None,
+) -> dict[str, Any]:
+    """Only a plan-time reference authorizes a new send. Never adopt a later calibration."""
+    if isinstance(frozen, Mapping) and frozen:
+        return {
+            **context,
+            "pump_calibration_id": frozen.get("pump_calibration_id"),
+            "node_channel_id": frozen.get("node_channel_id"),
+            "calibration_component": frozen.get("calibration_component"),
+            "ml_per_sec": frozen.get("ml_per_sec"),
+            **({"node_ml_per_second": frozen["node_ml_per_second"]} if "node_ml_per_second" in frozen else {}),
+        }
     value = positive_number(rate)
     return {**context, "ml_per_sec": value} if value is not None else dict(context)
 

@@ -315,6 +315,7 @@ class CorrectionPlanner:
         ph_retry_after = None
 
         ec_component_name = ""
+        ec_calibration: Mapping[str, Any] = {}
         ec_node_uid = ""
         ec_channel = ""
         ec_amount_ml = 0.0
@@ -326,6 +327,7 @@ class CorrectionPlanner:
         ec_clamped_details: Mapping[str, Any] = {}
         ec_dose_sequence: tuple[EcDoseStep, ...] = ()
 
+        ph_calibration: Mapping[str, Any] = {}
         ph_node_uid = ""
         ph_channel = ""
         ph_amount_ml = 0.0
@@ -380,6 +382,7 @@ class CorrectionPlanner:
             ec_dose_sequence = planned_ec.ec_dose_sequence
             ec_duration_ms = planned_ec.ec_duration_ms
             ec_needs = planned_ec.ec_needs
+            ec_calibration = planned_ec.pulse_calibration
             ec_node_uid = planned_ec.ec_node_uid
             ec_requested_ml = planned_ec.ec_requested_ml
             ec_retry_after = planned_ec.ec_retry_after
@@ -427,6 +430,7 @@ class CorrectionPlanner:
             ph_duration_ms = planned_ph.ph_duration_ms
             ph_needs_down = planned_ph.ph_needs_down
             ph_needs_up = planned_ph.ph_needs_up
+            ph_calibration = planned_ph.pulse_calibration
             ph_node_uid = planned_ph.ph_node_uid
             ph_requested_ml = planned_ph.ph_requested_ml
             ph_retry_after = planned_ph.ph_retry_after
@@ -465,6 +469,7 @@ class CorrectionPlanner:
             ec_amount_ml=ec_amount_ml,
             ec_requested_ml=ec_requested_ml,
             ec_duration_ms=ec_duration_ms,
+            ec_calibration=ec_calibration,
             ec_retry_after_sec=ec_retry_after,
             ec_dose_sequence=ec_dose_sequence,
             ec_dosing_mode=ec_dosing_mode if ec_dose_sequence else "single",
@@ -475,6 +480,7 @@ class CorrectionPlanner:
             ph_amount_ml=ph_amount_ml,
             ph_requested_ml=ph_requested_ml,
             ph_duration_ms=ph_duration_ms,
+            ph_calibration=ph_calibration,
             ph_retry_after_sec=ph_retry_after,
             retry_after_sec=retry_after,
             dose_discarded_reason=discarded_reason,

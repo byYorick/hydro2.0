@@ -109,6 +109,37 @@ class _FailMarkAcceptedRepo(PgAeCommandRepository):
         return False
 
 
+async def _insert_pump(zone: int, uid: str, channel: str, rate: float = 1.0):
+    node = (await fetch(
+        "INSERT INTO nodes(uid,zone_id,type) VALUES ($1,$2,'ph') RETURNING id", uid, zone,
+    ))[0]["id"]
+    channel_id = (await fetch(
+        "INSERT INTO node_channels(node_id,channel,type) VALUES ($1,$2,'ACTUATOR') RETURNING id",
+        node, channel,
+    ))[0]["id"]
+    calibration_id = (await fetch(
+        """INSERT INTO pump_calibrations(node_channel_id,ml_per_sec,valid_from,component)
+           VALUES ($1,$2,NOW()-INTERVAL '1 day','ph_down') RETURNING id""",
+        channel_id, rate,
+    ))[0]["id"]
+    return node, {
+        "pump_calibration_id": calibration_id, "node_channel_id": channel_id,
+        "ml_per_sec": rate, "calibration_component": "ph_down",
+    }
+
+
+async def _planned_dose(zone: int, planner_step: str | None = None):
+    uid = "nd-" + uuid4().hex[:12]
+    _, context = await _insert_pump(zone, uid, "pump_main")
+    context["node_ml_per_second"] = 1.0
+    await execute("UPDATE node_channels SET config=$1::jsonb WHERE id=$2",
+                  {"ml_per_second": "1.00"}, context["node_channel_id"])
+    return PlannedCommand(
+        step_no=1, node_uid=uid, channel="pump_main", planner_step=planner_step,
+        payload={"cmd": "dose", "params": {"ml": 1.0, "duration_ms": 1000}, "_ae3_dose_context": context},
+    )
+
+
 async def _insert_fresh_solution_level(greenhouse_id: int, zone_id: int) -> None:
     rows = await fetch(
         """
@@ -174,12 +205,10 @@ async def test_ambiguous_dose_without_legacy_row_cannot_be_resent(message: str) 
             workflow_phase="tank_filling",
         )
         task = _mock_task(task_id, zone_id)
-        command = PlannedCommand(
-            step_no=1,
-            node_uid="nd-pump-1",
-            channel="pump_main",
-            payload={"cmd": "dose", "params": {"ml": 1.0, "duration_ms": 1000}},
-            planner_step=planner_step,
+        command = await _planned_dose(zone_id, planner_step)
+        await execute(
+            "UPDATE pump_calibrations SET valid_to=NOW()+INTERVAL '1 hour' WHERE id=$1",
+            command.payload["_ae3_dose_context"]["pump_calibration_id"],
         )
         gateway = SequentialCommandGateway(
             task_repository=task_repo,
@@ -238,13 +267,7 @@ async def test_retry_after_definite_publish_error_keeps_pending_cmd_id() -> None
             workflow_phase="tank_filling",
         )
         task = _mock_task(task_id, zone_id)
-        command = PlannedCommand(
-            step_no=1,
-            node_uid="nd-pump-1",
-            channel="pump_main",
-            payload={"cmd": "dose", "params": {"ml": 1.0, "duration_ms": 1000}},
-            planner_step=planner_step,
-        )
+        command = await _planned_dose(zone_id, planner_step)
         gateway = SequentialCommandGateway(
             task_repository=task_repo,
             command_repository=command_repo,
@@ -545,10 +568,7 @@ async def test_crash_during_dose_blocks_stale_send_and_links_late_result() -> No
         await _insert_fresh_solution_level(gh, zone)
         task_id = await _insert_task(zone, prefix=prefix, task_status="running", now=now)
         task = _mock_task(task_id, zone)
-        command = PlannedCommand(
-            step_no=1, node_uid="nd-pump-1", channel="pump_main",
-            payload={"cmd": "dose", "params": {"ml": 1.0, "duration_ms": 1000}},
-        )
+        command = await _planned_dose(zone)
         pipeline = CommandPublishPipeline(command_repository=repo, history_logger_client=hl)
         with pytest.raises(asyncio.CancelledError):
             await pipeline.publish(task=task, command=command, now=now, planner_step="dose:1")
@@ -577,5 +597,68 @@ async def test_crash_during_dose_blocks_stale_send_and_links_late_result() -> No
         assert result.external_id and result.cmd_id == cmd_id
         assert hl.publish.await_count == 1
         assert (await repo.get_by_task_step(task_id=task_id, step_no=1))["publish_status"] == "accepted"
+    finally:
+        await _cleanup(prefix)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [
+    "expired", "expires_during_pulse", "future", "revoked", "replaced", "rate", "component",
+    "foreign_channel", "foreign_zone", "disabled", "legacy", "bad_duration", "node_rate",
+])
+async def test_dose_rechecks_frozen_calibration_before_http(change: str) -> None:
+    prefix = f"ae3-dose-valid-{uuid4().hex}"
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    repo = PgAeCommandRepository()
+    hl = _RecordingHistoryLogger()
+    try:
+        gh = await _insert_greenhouse(prefix)
+        zone = await _insert_zone(prefix, greenhouse_id=gh)
+        await _insert_fresh_solution_level(gh, zone)
+        task_id = await _insert_task(zone, prefix=prefix, task_status="running", now=now)
+        task = _mock_task(task_id, zone)
+        command = await _planned_dose(zone)
+        context = command.payload["_ae3_dose_context"]
+        channel = context["node_channel_id"]
+        updates = {
+            "expired": "valid_to=NOW()-INTERVAL '1 minute'",
+            "expires_during_pulse": "valid_to=NOW()+INTERVAL '10 seconds'",
+            "future": "valid_from=NOW()+INTERVAL '1 minute'",
+            "revoked": "is_active=FALSE",
+            "rate": "ml_per_sec=2",
+            "component": "component='ph_up'",
+        }
+        if change in updates:
+            if change == "expires_during_pulse":
+                command.payload["params"].update(ml=15, duration_ms=15000)
+            await execute(f"UPDATE pump_calibrations SET {updates[change]} WHERE node_channel_id=$1", channel)
+        elif change == "replaced":
+            await execute(
+                """INSERT INTO pump_calibrations(node_channel_id,ml_per_sec,component,valid_from)
+                   VALUES ($1,1,'ph_down',NOW()-INTERVAL '1 minute')""", channel,
+            )
+        elif change == "foreign_channel":
+            _, other = await _insert_pump(zone, "nd-" + uuid4().hex[:12], command.channel)
+            context.update(other)
+        elif change == "foreign_zone":
+            other_zone = await _insert_zone(prefix + "-other", greenhouse_id=gh)
+            await execute("UPDATE nodes SET zone_id=$1 WHERE uid=$2", other_zone, command.node_uid)
+        elif change == "node_rate":
+            await execute("UPDATE node_channels SET config=$1::jsonb WHERE id=$2", {"ml_per_second": 2}, channel)
+        elif change == "disabled":
+            await execute("UPDATE node_channels SET is_active=FALSE WHERE id=$1", channel)
+        elif change == "legacy":
+            command.payload.pop("_ae3_dose_context")
+        elif change == "bad_duration":
+            command.payload["params"].pop("duration_ms")
+
+        pipeline = CommandPublishPipeline(command_repository=repo, history_logger_client=hl)
+        with pytest.raises(CommandNotPublished, match="dose_calibration_invalid"):
+            await pipeline.publish(task=task, command=command, now=now, planner_step="dose:1")
+        row = await repo.get_by_task_step(task_id=task_id, step_no=1)
+        assert row["publish_status"] == "pending"
+        with pytest.raises(CommandNotPublished, match="dose_calibration_invalid"):
+            await pipeline.redrive_existing(task=task, ae_command=row, command=command, now=now)
+        assert not hl.calls
     finally:
         await _cleanup(prefix)

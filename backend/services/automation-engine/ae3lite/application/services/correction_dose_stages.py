@@ -267,11 +267,13 @@ class CorrectionDoseStages:
             )
         ph_step = "corr_dose_ph_up" if corr.needs_ph_up else "corr_dose_ph_down"
         CORRECTION_ATTEMPT.labels(topology=task.topology, corr_step=ph_step).inc()
+        frozen_calibration = None
         ph_requested_ml = float(corr.ph_amount_ml or 0.0)
         if corr.ec_dose_sequence_json:
             try:
                 raw_meta = json.loads(corr.ec_dose_sequence_json)
                 if isinstance(raw_meta, dict) and raw_meta.get("_kind") == "ph_dose_meta":
+                    frozen_calibration = raw_meta.get("calibration")
                     ph_requested_ml = float(raw_meta.get("requested_ml") or ph_requested_ml)
             except Exception:
                 _logger.debug("Не удалось прочитать ph_dose_meta из ec_dose_sequence_json", exc_info=True)
@@ -296,7 +298,7 @@ class CorrectionDoseStages:
                 "cmd": "dose",
                 "_ae3_dose_context": with_dose_rate(
                     self._ports.dose_accounting_context(task=task, plan=plan, corr=corr, pid_type="ph"),
-                    ml_per_sec,
+                    ml_per_sec, frozen_calibration,
                 ),
                 "params": {
                     "ml": corr.ph_amount_ml,

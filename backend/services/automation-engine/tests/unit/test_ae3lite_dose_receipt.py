@@ -15,7 +15,7 @@ from ae3lite.domain.errors import CommandPublishError, TaskExecutionError
 from ae3lite.infrastructure.gateways import SequentialCommandGateway
 from ae3lite.infrastructure.repositories import PgAeCommandRepository, PgAutomationTaskRepository
 from common.db import execute, fetch
-from test_ae3lite_command_idempotency import _insert_fresh_solution_level, _mock_task
+from test_ae3lite_command_idempotency import _insert_fresh_solution_level, _insert_pump, _mock_task
 from test_ae3lite_startup_recovery_integration import _cleanup, _insert_greenhouse, _insert_task, _insert_zone
 
 
@@ -40,10 +40,12 @@ async def test_dose_repair_is_unique_and_unknown_blocks_next_task(outcome):
         await _insert_fresh_solution_level(gh, zone)
         task_id = await _insert_task(zone, prefix=prefix, task_status="running", now=now)
         task = _mock_task(task_id, zone)
+        uid = "nd-" + uuid4().hex[:12]
+        _, calibration = await _insert_pump(zone, uid, "pump_acid", rate=2.5)
         dose = PlannedCommand(
-            step_no=1, node_uid="nd-pump-1", channel="pump_acid",
+            step_no=1, node_uid=uid, channel="pump_acid",
             payload={"cmd": "dose", "params": {"ml": 5, "duration_ms": 2000},
-                     "_ae3_dose_context": {"ml_per_sec": 2.5, "pid_type": "ph",
+                     "_ae3_dose_context": {**calibration, "pid_type": "ph",
                                            "last_correction_kind": "ph_down", "hold_sec": 60}},
         )
         with pytest.raises(asyncio.CancelledError):
@@ -62,6 +64,11 @@ async def test_dose_repair_is_unique_and_unknown_blocks_next_task(outcome):
             assert hl.publish.await_count == 1
 
         await assert_blocked()
+        # Revoke the calibration after the pulse, before the late response.
+        await execute(
+            "UPDATE pump_calibrations SET is_active=FALSE, ml_per_sec=9 WHERE id=$1",
+            calibration["pump_calibration_id"],
+        )
         status = "ERROR" if outcome == "pulse_outcome_unknown" else outcome
         await execute(
             """

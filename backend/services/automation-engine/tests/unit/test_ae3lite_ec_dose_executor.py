@@ -342,3 +342,21 @@ def test_failed_index_selects_first_failure_not_last_status():
         )
         == 1
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('parallel', [False, True])
+async def test_resume_uses_each_planned_calibration_even_if_runtime_rate_changed(parallel):
+    executor, dispatch, _, _, args = setup_executor()
+    args['is_parallel'] = parallel
+    args['seq'] = [
+        dict(row, calibration=dict(pump_calibration_id=i, node_channel_id=i+10,
+                                  calibration_component=row['component'], ml_per_sec=2.0))
+        for i, row in enumerate(SEQ, 1)
+    ]
+    await executor.execute(**args)
+    commands = dispatch.await_args.kwargs['commands']
+    assert len(commands) == (3 if parallel else 1)
+    for i, command in enumerate(commands):
+        assert command.payload['_ae3_dose_context'] == {**args['dose_context'], **args['seq'][i]['calibration']}
+        assert set(command.payload['params']) == {'ml', 'duration_ms'}

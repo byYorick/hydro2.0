@@ -38,7 +38,7 @@ async def phase(name, work):
 
     prefix = work.name.replace("_", "x")
     if name == "publish":
-        from test_ae3lite_command_idempotency import _insert_fresh_solution_level, _mock_task
+        from test_ae3lite_command_idempotency import _insert_fresh_solution_level, _insert_pump, _mock_task
         from test_ae3lite_startup_recovery_integration import _insert_greenhouse, _insert_task, _insert_zone
         from ae3lite.domain.entities import PlannedCommand
         from ae3lite.infrastructure.gateways.command_publish_pipeline import CommandPublishPipeline
@@ -49,8 +49,8 @@ async def phase(name, work):
         await _insert_fresh_solution_level(gh, zone)
         task = await _insert_task(zone, prefix=prefix, task_status="running", now=datetime.now(timezone.utc))
         uid = "nd-" + secrets.token_hex(6)
-        node = (await fetch("INSERT INTO nodes(uid,zone_id,type) VALUES ($1,$2,'ph') RETURNING id", uid, zone))[0]["id"]
         channel = "pump_acid"
+        node, calibration = await _insert_pump(zone, uid, channel, rate=2.5)
         params = {"ml": 5, "duration_ms": 2000}
 
         async def simulate_pulse(**request):
@@ -75,7 +75,7 @@ async def phase(name, work):
         dose = PlannedCommand(
             step_no=1, node_uid=uid, channel=channel,
             payload={"cmd": "dose", "params": params, "_ae3_dose_context": {
-                "ml_per_sec": 2.5, "hold_sec": 60, "pid_type": "ph", "last_correction_kind": "ph_down",
+                **calibration, "hold_sec": 60, "pid_type": "ph", "last_correction_kind": "ph_down",
             }},
         )
         await pipeline.publish(task=_mock_task(task, zone), command=dose, now=datetime.now(timezone.utc),

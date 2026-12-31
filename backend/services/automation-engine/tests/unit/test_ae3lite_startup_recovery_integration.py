@@ -284,6 +284,12 @@ async def _cleanup(prefix: str) -> None:
         """,
         f"{prefix}%",
     )
+    await execute(
+        """DELETE FROM nodes WHERE zone_id IN (
+            SELECT z.id FROM zones z JOIN greenhouses g ON g.id=z.greenhouse_id WHERE g.name LIKE $1
+        )""",
+        f"{prefix}%",
+    )
     await execute("DELETE FROM greenhouses WHERE name LIKE $1", f"{prefix}%")
 
 

@@ -44,18 +44,34 @@ class PumpCalibrationNodeConfigMirrorService
             return false;
         }
 
-        $active = DB::table('pump_calibrations')
-            ->where('node_channel_id', $channel->id)
-            ->where('is_active', true)
-            ->where('valid_from', '<=', now())
-            ->where(function ($query): void {
-                $query->whereNull('valid_to')
-                    ->orWhere('valid_to', '>', now());
-            })
+        return DB::transaction(function () use ($channel, $source, $mlPerSecond): bool {
+            // Serialize initial creation even when there is no calibration row to lock yet.
+            if (! DB::table('node_channels')->where('id', $channel->id)->lockForUpdate()->first()) {
+                return false;
+            }
+
+            return $this->syncLockedChannel($channel, $mlPerSecond, $source);
+        });
+    }
+
+    private function syncLockedChannel(NodeChannel $channel, float $mlPerSecond, string $source): bool
+    {
+        $history = DB::table('pump_calibrations')->where('node_channel_id', $channel->id);
+        $versions = (clone $history)->where('is_active', true)
             ->orderByDesc('valid_from')
             ->orderByDesc('id')
-            ->first();
+            ->lockForUpdate()
+            ->get();
 
+        // A configuration publish cannot extend a deadline or cancel a scheduled calibration.
+        $now = now()->toDateTimeString();
+        foreach ($versions as $version) {
+            if ($version->valid_to !== null || $version->valid_from > $now) {
+                return false;
+            }
+        }
+
+        $active = $versions->first();
         if ($active !== null) {
             $currentMlPerSec = (float) $active->ml_per_sec;
             if (abs($currentMlPerSec - $mlPerSecond) < self::ML_PER_SEC_EPSILON) {
@@ -76,7 +92,7 @@ class PumpCalibrationNodeConfigMirrorService
             return true;
         }
 
-        if (! $this->isDosingActuatorChannel($channel)) {
+        if ($history->exists() || ! $this->isDosingActuatorChannel($channel)) {
             return false;
         }
 
@@ -100,36 +116,34 @@ class PumpCalibrationNodeConfigMirrorService
     ): void {
         $now = now();
 
-        DB::transaction(function () use ($channel, $mlPerSec, $component, $source, $kMsPerMlL, $qualityScore, $now): void {
-            DB::table('pump_calibrations')
-                ->where('node_channel_id', $channel->id)
-                ->where('is_active', true)
-                ->update([
-                    'is_active' => false,
-                    'valid_to' => $now,
-                    'updated_at' => $now,
-                ]);
-
-            DB::table('pump_calibrations')->insert([
-                'node_channel_id' => $channel->id,
-                'component' => $component,
-                'ml_per_sec' => $mlPerSec,
-                'k_ms_per_ml_l' => $kMsPerMlL,
-                'source' => $source,
-                'quality_score' => $qualityScore,
-                'sample_count' => 1,
-                'valid_from' => $now,
-                'is_active' => true,
-                'meta' => json_encode([
-                    'origin' => 'pump_calibration_node_config_mirror',
-                    'node_channel_id' => $channel->id,
-                    'node_id' => $channel->node_id,
-                    'channel' => $channel->channel,
-                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                'created_at' => $now,
+        DB::table('pump_calibrations')
+            ->where('node_channel_id', $channel->id)
+            ->where('is_active', true)
+            ->update([
+                'is_active' => false,
+                'valid_to' => $now,
                 'updated_at' => $now,
             ]);
-        });
+
+        DB::table('pump_calibrations')->insert([
+            'node_channel_id' => $channel->id,
+            'component' => $component,
+            'ml_per_sec' => $mlPerSec,
+            'k_ms_per_ml_l' => $kMsPerMlL,
+            'source' => $source,
+            'quality_score' => $qualityScore,
+            'sample_count' => 1,
+            'valid_from' => $now,
+            'is_active' => true,
+            'meta' => json_encode([
+                'origin' => 'pump_calibration_node_config_mirror',
+                'node_channel_id' => $channel->id,
+                'node_id' => $channel->node_id,
+                'channel' => $channel->channel,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     private function extractMlPerSecond(mixed $config): ?float

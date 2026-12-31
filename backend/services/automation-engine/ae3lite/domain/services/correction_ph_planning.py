@@ -8,6 +8,7 @@ from typing import Any, Mapping, Optional
 
 from ae3lite.domain.errors import PlannerConfigurationError
 from ae3lite.domain.services.correction_calibration import _absorb_dual_calibration_mismatches, _resolve_dose_duration
+from ae3lite.domain.services.correction_dose_plan import freeze_pump_calibration
 from ae3lite.domain.services.correction_pid_math import _compute_amount_ml, _retry_after, _with_frozen_integral
 from ae3lite.domain.services.correction_primitives import _pid_entry, _positive_int
 
@@ -26,6 +27,7 @@ class PHDosePlanningResult:
     ph_node_uid: str
     ph_requested_ml: float
     ph_retry_after: Optional[int]
+    pulse_calibration: Mapping[str, Any]
     pid_updates: dict[str, Any]
     dual_mismatch_collector: list[dict[str, Any]]
 
@@ -64,6 +66,7 @@ def plan_ph_dose(
 ) -> PHDosePlanningResult:
     pid_updates = dict(pid_updates)
     dual_mismatch_collector = list(dual_mismatch_collector)
+    pulse_calibration: Mapping[str, Any] = {}
     ph_retry_after = _retry_after(
         pid_entry=_pid_entry(pid_state, "ph"),
         min_interval_sec=_positive_int(controller_ph.get("min_interval_sec"), 0),
@@ -143,12 +146,14 @@ def plan_ph_dose(
         elif ph_duration_reason:
             ph_discarded_reason = ph_duration_reason
             ph_discarded_details = ph_duration_details
+        pulse_calibration = freeze_pump_calibration(calibration)
         ph_needs_up = ph_needs_up and ph_duration_ms > 0
         ph_needs_down = ph_needs_down and ph_duration_ms > 0
     else:
         ph_needs_up = False
         ph_needs_down = False
     return PHDosePlanningResult(
+        pulse_calibration=pulse_calibration,
         ph_amount_ml=ph_amount_ml,
         ph_channel=ph_channel,
         ph_clamped_details=ph_clamped_details,

@@ -288,6 +288,10 @@ Observability (UI/Grafana, 2026-07-09):
   `irrigation_check` активируют sensor mode при входе и не публикуют повторный
   `activate_sensor_mode` перед каждой дозой. Реактивация допустима только после
   подтверждённой потери active/telemetry state;
+- перед каждым импульсом pH и EC, в том числе внутри пакета компонентов,
+  AE3 проверяет принадлежность калибровки каналу, её версию, компонент,
+  расход и срок до конца расчётного импульса. Отказ `dose_calibration_invalid`
+  до HTTP исключает подачу по устаревшему плану;
 - до публикации `dose` gateway требует остаток stage budget не меньше
   `duration_ms + command_poll_margin + stop_reserve`. После публикации stage deadline
   больше не обрывает reconcile: команда ждёт свой terminal poll deadline;

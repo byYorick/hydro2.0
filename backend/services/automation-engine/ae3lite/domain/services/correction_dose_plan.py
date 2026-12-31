@@ -6,6 +6,20 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
 
+def freeze_pump_calibration(calibration: Mapping[str, Any]) -> dict[str, Any]:
+    """Only the identity and rate used to compute this pulse, before persisting the stage."""
+    if not calibration.get("pump_calibration_id"):
+        return {}
+    return {
+        "pump_calibration_id": calibration["pump_calibration_id"],
+        "node_channel_id": calibration.get("node_channel_id"),
+        "calibration_component": calibration.get("component"),
+        "ml_per_sec": float(calibration["ml_per_sec"]),
+        **({"node_ml_per_second": calibration["node_ml_per_second"]}
+           if calibration.get("node_ml_per_second") is not None else {}),
+    }
+
+
 @dataclass(frozen=True)
 class EcDoseStep:
     component: str
@@ -14,6 +28,7 @@ class EcDoseStep:
     amount_ml: float
     duration_ms: int
     requested_ml: float | None = None
+    calibration: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -53,6 +68,9 @@ class DosePlan:
     ec_pid_coeffs: Mapping[str, Any] = field(default_factory=dict)
     ph_pid_coeffs: Mapping[str, Any] = field(default_factory=dict)
     dual_calibration_mismatches: tuple[Mapping[str, Any], ...] = ()
+
+    ec_calibration: Mapping[str, Any] = field(default_factory=dict)
+    ph_calibration: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def needs_any(self) -> bool:
