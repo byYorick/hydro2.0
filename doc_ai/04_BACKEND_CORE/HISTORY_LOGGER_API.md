@@ -126,6 +126,11 @@ Operator `FORCE_PH_CONTROL` / `FORCE_EC_CONTROL` / `FORCE_LIGHTING` / `FORCE_CLI
 Примечание:
 - sensor calibration не имеет отдельного history-logger endpoint;
 - backend публикует её через этот же `POST /commands` с `cmd="calibrate"`;
+- для ответа `calibrate` проверяются UID узла и канал из исходной команды.
+  Для `config_report` HL сверяет зону, активный канал, узел и команду второй
+  точки. Отчёт до DONE отмечается в ожидающей сессии, отчёт после DONE завершает её.
+  Сам отчёт не содержит гарантированной ссылки на команду, поэтому эта проверка
+  не исключает запоздалый отчёт того же датчика во время новой сессии.
 - для pH используются `params = { "stage": 1|2, "known_ph": number }`;
 - для EC используются `params = { "stage": 1|2, "tds_value": integer }`.
 - pump calibration также не имеет orchestration endpoint в `history-logger`;

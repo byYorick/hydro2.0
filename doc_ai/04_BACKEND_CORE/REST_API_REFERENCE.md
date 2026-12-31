@@ -855,6 +855,8 @@ Compatible-With: Protocol 2.0, Backend >=3.0, Python >=3.0, Database >=3.0, Fron
 Контракт `POST /api/zones/{zone}/sensor-calibrations/{id}/point`:
 - request body: `{ "stage": 1|2, "reference_value": number }`;
 - `reference_value` валидируется против `system.sensor_calibration_policy`;
+- при создании сессии фиксируется узел канала. Смена узла или зоны, отключение канала и несовпадение типа датчика блокируют отправку с HTTP 422 и `sensor_calibration_channel_contract`.
+- для завершения требуется отчёт, принятый при ожидающей второй точке. Старое содержимое `nodes.config` само по себе не подтверждает новую калибровку.
 - `stage=1` допустим только из `started`;
 - `stage=2` допустим только из `point_1_done`;
 - publish calibration command запрещён для offline-ноды и возвращает `422`, не переводя сессию в pending по timeout-path;

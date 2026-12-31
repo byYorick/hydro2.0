@@ -297,23 +297,63 @@ async def test_kill_and_resume_persistent_session(site, point, kind, capsys):
 
 
 @pytest.mark.asyncio
-async def test_late_dose_done_is_delivered_once_only_for_its_target(site, monkeypatch):
+@pytest.mark.parametrize(("cmd", "channel"), [("dose", "pump_acid"), ("calibrate", "ph_sensor")])
+async def test_late_done_is_delivered_once_only_for_its_target(site, monkeypatch, cmd, channel):
     await site.pool.execute(
         """INSERT INTO commands(zone_id,node_id,cmd_id,cmd,channel,params,status,created_at,updated_at)
-           VALUES ($1,$2,$3,'dose','pump_acid','{}','SENT',NOW(),NOW())""",
-        site.zone, site.node, site.cmd,
+           VALUES ($1,$2,$3,$4,$5,'{}','SENT',NOW(),NOW())""",
+        site.zone, site.node, site.cmd, cmd, channel,
     )
     send = AsyncMock(return_value=SimpleNamespace(delivered=True, queued=False, dropped=False))
     monkeypatch.setattr(command_response, "deliver_status_to_laravel", send)
     monkeypatch.setattr(command_response, "record_simulation_event", AsyncMock())
     monkeypatch.setattr(command_response.chain_webhook, "emit_execution_step", AsyncMock())
-    topic = site.prefix + "pump_acid/command_response"
+    topic = site.prefix + channel + "/command_response"
     message = _response(site, "DONE")
     await inbox.receive(topic.replace(site.uid, "nd-other"), message)
-    await inbox.receive(topic.replace("pump_acid", "pump_base"), message)
+    await inbox.receive(topic.replace(channel, "pump_base"), message)
     send.assert_not_awaited()
     await asyncio.gather(inbox.receive(topic, message), inbox.receive(topic, message))
     send.assert_awaited_once()
     assert await site.pool.fetchval(
         "SELECT duplicates FROM mqtt_inbox WHERE cmd_id=$1 AND outcome='queued'", site.cmd,
     ) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('case', ['early', 'late', 'foreign', 'changed_node', 'disabled', 'wrong_sensor'])
+async def test_calibration_report_is_bound_to_pending_command(site, case):
+    from handlers.config_report import _complete_sensor_calibrations_after_config_report
+
+    channel = await site.pool.fetchval(
+        """INSERT INTO node_channels(node_id, channel, type, metric, is_active)
+           VALUES ($1,'ph_sensor','SENSOR','PH',$2) RETURNING id""", site.node, case != 'disabled',
+    )
+    await site.pool.execute(
+        """INSERT INTO commands(zone_id,node_id,cmd_id,cmd,channel,params,status,created_at,updated_at)
+           VALUES ($1,$2,$3,'calibrate','ph_sensor','{}','SENT',NOW(),NOW())""",
+        site.zone, site.node, site.cmd,
+    )
+    meta = {'_sensor_node_id': site.node + int(case == 'changed_node'), 'sentinel': 123}
+    cal = await site.pool.fetchval(
+        """INSERT INTO sensor_calibrations(zone_id,node_channel_id,sensor_type,status,point_2_command_id,point_2_result,meta)
+           VALUES ($1,$2,'ph','point_2_pending',$3,$4,$5) RETURNING id""",
+        site.zone, channel, site.cmd, None if case == 'early' else 'DONE', meta,
+    )
+    if case == 'foreign':
+        await site.pool.execute("UPDATE nodes SET zone_id=NULL WHERE id=$1", site.node)
+    try:
+        key = 'EC' if case == 'wrong_sensor' else 'PH'
+        await _complete_sensor_calibrations_after_config_report(site.node, {'calibration': {key: {'slope': 1}}})
+        row = await site.pool.fetchrow('SELECT status, meta FROM sensor_calibrations WHERE id=$1', cal)
+        assert row['meta']['sentinel'] == 123
+        assert row['status'] == ('completed' if case == 'late' else 'point_2_pending')
+        if case == 'early':
+            assert row['meta']['_report_for'] == site.cmd
+        elif case == 'late':
+            assert row['meta']['persisted_via_config_report'] is True
+        else:
+            assert row['meta'] == meta
+    finally:
+        if case == 'foreign':
+            await site.pool.execute("UPDATE nodes SET zone_id=$1 WHERE id=$2", site.zone, site.node)

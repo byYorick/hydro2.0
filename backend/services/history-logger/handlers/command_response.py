@@ -318,7 +318,7 @@ async def _ensure_command_row_for_response(
         cmd_name = existing_cmd[0].get("cmd")
         existing_status = str(existing_cmd[0].get("status") or "").strip().upper()
         safe_mode = cmd_name in {"enter_safe_mode", "exit_safe_mode"}
-        if (safe_mode or cmd_name == "dose") and (
+        if (safe_mode or cmd_name in {"dose", "calibrate"}) and (
             not node_uid or node_uid != existing_cmd[0].get("node_uid")
             or not channel or existing_cmd[0].get("channel") != channel
             or (safe_mode and channel != "system")

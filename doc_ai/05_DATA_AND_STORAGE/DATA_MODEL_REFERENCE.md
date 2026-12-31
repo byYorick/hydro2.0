@@ -2578,6 +2578,8 @@ Frontend не должен получать эти данные через Inert
   - финальный переход `point_2_pending -> completed` выполняется только после `config_report`, в котором нода прислала persisted `NodeConfig.calibration` для соответствующего `sensor_type`
   - terminal status `NO_EFFECT|ERROR|INVALID|BUSY|TIMEOUT|SEND_FAILED` маппится в `failed`
 - `meta` используется для transport/runtime confirmation:
+  - внутренние `_sensor_node_id` и `_report_for` фиксируют узел новой сессии и ID ожидающей команды второй точки, во время которой получен ранний отчёт. Эти поля исключены из REST-ответа.
+  - для старых сессий без сохранённого ID узла сверяются текущая привязка канала и команда. Предыдущий `nodes.config` не подтверждает новый сеанс.
   - `awaiting_config_report` — stage 2 acknowledged, но backend ещё ждёт persisted config от ноды;
   - `persisted_via_config_report` / `persisted_at` — server-side подтверждение, что calibration пережила round-trip через node config.
 

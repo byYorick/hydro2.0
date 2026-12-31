@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\ErrorCodeCatalogService;
-use App\Support\LocalizedApiJsonResponse;
 use App\Events\TelemetryBatchUpdated;
 use App\Models\Command;
 use App\Models\DeviceNode;
-use App\Services\SensorCalibrationAckService;
+use App\Models\Zone;
+use App\Services\AlertService;
+use App\Services\ErrorCodeCatalogService;
 use App\Services\NodeConfigReportObserverService;
+use App\Services\SensorCalibrationAckService;
+use App\Support\LocalizedApiJsonResponse;
 use Carbon\Carbon;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
@@ -34,7 +37,7 @@ class PythonIngestController extends Controller
         // Это обеспечивает безопасность по умолчанию
         if (! $expected) {
             Log::error('Python ingest token not configured in Laravel');
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 LocalizedApiJsonResponse::error(
                     'unauthenticated',
                     'Сервисный токен ingest не настроен. Укажите PY_INGEST_TOKEN или PY_API_TOKEN.',
@@ -47,7 +50,7 @@ class PythonIngestController extends Controller
             Log::warning('Python ingest token validation failed', [
                 'has_given' => ! empty($given),
             ]);
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+            throw new HttpResponseException(
                 LocalizedApiJsonResponse::error(
                     'unauthenticated',
                     'Недопустимый или отсутствующий сервисный токен.',
@@ -85,13 +88,13 @@ class PythonIngestController extends Controller
         $metricType = strtoupper(trim((string) $data['metric_type']));
 
         // Проверяем, что zone_id существует
-        $zone = \App\Models\Zone::find($data['zone_id']);
+        $zone = Zone::find($data['zone_id']);
         if (! $zone) {
             Log::warning('PythonIngestController: Zone not found', [
                 'zone_id' => $data['zone_id'],
             ]);
 
-            return \Illuminate\Support\Facades\Response::json([
+            return Response::json([
                 'status' => 'error',
                 'message' => 'Zone not found',
             ], 404);
@@ -107,7 +110,7 @@ class PythonIngestController extends Controller
                     'node_id' => $nodeId,
                 ]);
 
-                return \Illuminate\Support\Facades\Response::json([
+                return Response::json([
                     'status' => 'error',
                     'message' => 'Node not found',
                 ], 404);
@@ -121,7 +124,7 @@ class PythonIngestController extends Controller
                     'requested_zone_id' => $data['zone_id'],
                 ]);
 
-                return \Illuminate\Support\Facades\Response::json([
+                return Response::json([
                     'status' => 'error',
                     'message' => 'Node is not assigned to the specified zone',
                 ], 422);
@@ -399,7 +402,7 @@ class PythonIngestController extends Controller
                 $command->save();
             }
             $this->sensorCalibrationAckService->apply(
-                commandId: (string) $command->cmd_id,
+                command: $command,
                 status: $normalizedStatus,
                 details: $details,
             );
@@ -626,7 +629,7 @@ class PythonIngestController extends Controller
 
         // Валидируем zone_id отдельно, если он указан (для unassigned hardware разрешаем null)
         if (isset($data['zone_id']) && $data['zone_id'] !== null) {
-            $zoneExists = \App\Models\Zone::where('id', $data['zone_id'])->exists();
+            $zoneExists = Zone::where('id', $data['zone_id'])->exists();
             if (! $zoneExists) {
                 return Response::json([
                     'status' => 'error',
@@ -636,7 +639,7 @@ class PythonIngestController extends Controller
         }
 
         try {
-            $alertService = app(\App\Services\AlertService::class);
+            $alertService = app(AlertService::class);
 
             if ($status === 'RESOLVED') {
                 $result = $alertService->resolveByCode(

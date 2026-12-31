@@ -31,6 +31,23 @@ final class SensorCalibrationFirmwareChannel
         return strtolower(trim((string) $channel->channel));
     }
 
+    public static function matchesBinding(
+        NodeChannel $channel,
+        int $zoneId,
+        string $sensorType,
+        ?int $originalNodeId,
+    ): bool {
+        $metric = strtolower(trim((string) $channel->metric));
+
+        return $channel->node !== null
+            && (int) $channel->node->zone_id === $zoneId
+            && ($originalNodeId === null || (int) $channel->node_id === $originalNodeId)
+            && $channel->is_active !== false
+            && strtolower(trim((string) $channel->type)) === 'sensor'
+            && ($metric === '' || $metric === $sensorType)
+            && self::matchesFirmware($channel, $sensorType);
+    }
+
     public static function matchesFirmware(NodeChannel $channel, string $sensorType): bool
     {
         return self::channelUid($channel) === self::canonicalForSensorType($sensorType);

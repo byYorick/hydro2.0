@@ -66,7 +66,7 @@ class SensorCalibrationCommandService
             ]);
         } else {
             $meta = is_array($calibration->meta) ? $calibration->meta : [];
-            unset($meta['awaiting_config_report'], $meta['persisted_via_config_report'], $meta['persisted_at']);
+            unset($meta['_report_for'], $meta['awaiting_config_report'], $meta['persisted_via_config_report'], $meta['persisted_at']);
             $calibration->fill([
                 'point_2_reference' => $referenceValue,
                 'point_2_command_id' => $commandId,

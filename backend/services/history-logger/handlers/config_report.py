@@ -352,12 +352,12 @@ async def _complete_sensor_calibrations_after_config_report(
 
     rows = await deps.fetch(
         """
-        SELECT sc.id, sc.sensor_type, sc.meta
+        SELECT sc.id, sc.sensor_type, sc.point_2_command_id
         FROM sensor_calibrations sc
         JOIN node_channels nc ON nc.id = sc.node_channel_id
         WHERE nc.node_id = $1
           AND sc.status = 'point_2_pending'
-          AND sc.point_2_result = 'DONE'
+          AND sc.point_2_command_id IS NOT NULL
         """,
         node_id,
     )
@@ -377,42 +377,41 @@ async def _complete_sensor_calibrations_after_config_report(
         )
         return
 
-    completed_ids: list[int] = []
     persisted_at = utcnow().isoformat()
     for row in rows:
         sensor_type = str(row.get("sensor_type") or "").strip().lower()
         if sensor_type not in persisted_sensor_types:
             continue
 
-        meta = row.get("meta") or {}
-        if not isinstance(meta, dict):
-            meta = {}
-        meta["awaiting_config_report"] = False
-        meta["persisted_via_config_report"] = True
-        meta["persisted_at"] = persisted_at
-
+        # The ACK may arrive between SELECT and UPDATE. Merge with the locked
+        # row's current metadata, and never attach an old report to another command.
+        confirmation = {
+            "awaiting_config_report": False,
+            "persisted_via_config_report": True,
+            "persisted_at": persisted_at,
+        }
         await deps.execute(
             """
-            UPDATE sensor_calibrations
-            SET status = 'completed',
-                completed_at = NOW(),
-                meta = $2,
+            UPDATE sensor_calibrations sc
+            SET status = CASE WHEN sc.point_2_result = 'DONE' THEN 'completed' ELSE sc.status END,
+                completed_at = CASE WHEN sc.point_2_result = 'DONE' THEN NOW() ELSE NULL END,
+                meta = (CASE WHEN jsonb_typeof(sc.meta) = 'object' THEN sc.meta ELSE '{}'::jsonb END)
+                       || CASE WHEN sc.point_2_result = 'DONE' THEN $2::jsonb
+                               ELSE jsonb_build_object('_report_for', sc.point_2_command_id) END,
                 updated_at = NOW()
-            WHERE id = $1
-              AND status = 'point_2_pending'
-              AND point_2_result = 'DONE'
+            FROM node_channels nc
+            JOIN nodes n ON n.id = nc.node_id
+            JOIN commands c ON c.node_id = n.id AND c.zone_id = n.zone_id AND c.channel = nc.channel
+            WHERE sc.id = $1 AND sc.status = 'point_2_pending'
+              AND sc.point_2_command_id = $3 AND sc.sensor_type = $4
+              AND c.cmd_id = sc.point_2_command_id AND c.cmd = 'calibrate'
+              AND sc.node_channel_id = nc.id AND sc.zone_id = n.zone_id AND n.id = $5
+              AND (sc.meta->>'_sensor_node_id' IS NULL OR sc.meta->>'_sensor_node_id' = n.id::text)
+              AND nc.is_active AND lower(btrim(nc.type)) = 'sensor'
+              AND lower(btrim(nc.channel)) = sc.sensor_type || '_sensor'
+              AND COALESCE(NULLIF(lower(btrim(nc.metric)), ''), sc.sensor_type) = sc.sensor_type
             """,
-            row["id"],
-            meta,
-        )
-        completed_ids.append(int(row["id"]))
-
-    if completed_ids:
-        deps.logger.info(
-            "[CONFIG_REPORT] Finalized sensor calibration(s) after persisted config report: node_id=%s ids=%s sensors=%s",
-            node_id,
-            completed_ids,
-            sorted(list(persisted_sensor_types)),
+            row["id"], confirmation, row.get("point_2_command_id"), sensor_type, node_id,
         )
 
 

@@ -14,6 +14,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 class SensorCalibrationController extends Controller
@@ -67,6 +68,12 @@ class SensorCalibrationController extends Controller
             $lastCompleted = SensorCalibration::query()
                 ->where('zone_id', $zone->id)
                 ->where('node_channel_id', $row->node_channel_id)
+                ->where('sensor_type', $row->sensor_type)
+                ->where('completed_at', '<=', now())
+                ->where(function ($query) use ($row): void {
+                    $query->whereNull('meta->_sensor_node_id')
+                        ->orWhere('meta->_sensor_node_id', (string) $row->node_id);
+                })
                 ->where('status', SensorCalibration::STATUS_COMPLETED)
                 ->orderByDesc('completed_at')
                 ->first(['completed_at']);
@@ -142,10 +149,12 @@ class SensorCalibrationController extends Controller
         }
         try {
             $calibration = DB::transaction(function () use ($request, $zone, $channel, $data) {
-                NodeChannel::query()
+                $channel = NodeChannel::query()
+                    ->with('node')
                     ->whereKey($channel->id)
                     ->lockForUpdate()
                     ->firstOrFail();
+                $this->assertSensorBinding($channel, $zone, $data['sensor_type'], null);
 
                 $hasActive = SensorCalibration::query()
                     ->where('zone_id', $zone->id)
@@ -163,7 +172,7 @@ class SensorCalibrationController extends Controller
                     'sensor_type' => $data['sensor_type'],
                     'status' => SensorCalibration::STATUS_STARTED,
                     'calibrated_by' => $request->user()?->id,
-                    'meta' => [],
+                    'meta' => ['_sensor_node_id' => (int) $channel->node_id],
                 ]);
             }, 3);
         } catch (DomainException $exception) {
@@ -232,9 +241,8 @@ class SensorCalibrationController extends Controller
                     abort(422, 'Sensor calibration channel not found');
                 }
 
-                SensorCalibrationFirmwareChannel::assertMatchesFirmware(
-                    $channel,
-                    (string) $lockedCalibration->sensor_type,
+                $this->assertSensorBinding(
+                    $channel, $zone, $lockedCalibration->sensor_type, $lockedCalibration->meta['_sensor_node_id'] ?? null,
                 );
 
                 return $this->commandService->submitPoint(
@@ -292,6 +300,13 @@ class SensorCalibrationController extends Controller
         }
     }
 
+    private function assertSensorBinding(NodeChannel $channel, Zone $zone, string $sensorType, ?int $nodeId): void
+    {
+        if (! SensorCalibrationFirmwareChannel::matchesBinding($channel, $zone->id, $sensorType, $nodeId)) {
+            throw new DomainException('Firmware contract mismatch: sensor channel is inactive or its binding changed.');
+        }
+    }
+
     private function resolveSensorChannel(Zone $zone, int $channelId, string $sensorType): NodeChannel
     {
         $channel = NodeChannel::query()
@@ -321,6 +336,7 @@ class SensorCalibrationController extends Controller
             })
             ->selectRaw(
                 "nc.id as node_channel_id,
+                 nc.node_id as node_id,
                  nc.channel as channel,
                  n.uid as node_uid,
                  CASE
@@ -485,7 +501,7 @@ class SensorCalibrationController extends Controller
             'calibrated_by' => $calibration->calibrated_by,
             'calibrated_by_name' => $calibration->user?->name,
             'notes' => $calibration->notes,
-            'meta' => $calibration->meta ?? [],
+            'meta' => Arr::except($calibration->meta ?? [], ['_sensor_node_id', '_report_for']),
             'node_channel' => $calibration->nodeChannel ? [
                 'id' => $calibration->nodeChannel->id,
                 'channel' => $calibration->nodeChannel->channel,

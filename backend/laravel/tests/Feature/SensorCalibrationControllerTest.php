@@ -12,6 +12,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\RefreshDatabase;
 use Tests\TestCase;
 
@@ -42,6 +43,40 @@ class SensorCalibrationControllerTest extends TestCase
             ->assertJsonPath('data.calibration.status', 'started');
         $this->assertEquals(4.01, $response->json('data.defaults.point_1_value'));
         $this->assertEquals(9.18, $response->json('data.defaults.point_2_value'));
+    }
+
+    public function test_moving_channel_to_another_node_in_zone_blocks_next_point(): void
+    {
+        Http::fake();
+        [$zone, $channel] = $this->makeSensorChannel('ph_sensor', 'PH');
+        $id = $this->postJson("/api/zones/{$zone->id}/sensor-calibrations", [
+            'node_channel_id' => $channel->id, 'sensor_type' => 'ph',
+        ])->assertCreated()->json('data.calibration.id');
+        $replacement = DeviceNode::factory()->create(['zone_id' => $zone->id, 'status' => 'online', 'type' => 'ph']);
+        $channel->update(['node_id' => $replacement->id]);
+
+        $this->postJson("/api/zones/{$zone->id}/sensor-calibrations/{$id}/point", [
+            'stage' => 1, 'reference_value' => 4.01,
+        ])->assertStatus(422)->assertJsonPath('error_code', 'sensor_calibration_channel_contract');
+        Http::assertNothingSent();
+        $this->assertSame(SensorCalibration::STATUS_STARTED, SensorCalibration::findOrFail($id)->status);
+    }
+
+    public function test_status_excludes_future_wrong_type_and_reassigned_calibrations(): void
+    {
+        [$zone, $channel] = $this->makeSensorChannel('ph_sensor', 'PH');
+        foreach ([
+            ['sensor_type' => 'ec'],
+            ['completed_at' => now()->addDay()],
+            ['meta' => ['_sensor_node_id' => $channel->node_id + 1]],
+        ] as $override) {
+            SensorCalibration::query()->create($override + [
+                'zone_id' => $zone->id, 'node_channel_id' => $channel->id, 'sensor_type' => 'ph',
+                'status' => SensorCalibration::STATUS_COMPLETED, 'completed_at' => now()->subDay(),
+            ]);
+        }
+        $this->getJson("/api/zones/{$zone->id}/sensor-calibrations/status")
+            ->assertOk()->assertJsonPath('data.0.calibration_status', 'never');
     }
 
     public function test_create_prevents_duplicate_active_session(): void
@@ -308,7 +343,17 @@ class SensorCalibrationControllerTest extends TestCase
         $this->assertTrue((bool) data_get($calibration->meta, 'awaiting_config_report'));
     }
 
-    public function test_command_ack_done_completes_when_node_config_already_has_calibration(): void
+    public static function reportOrder(): array
+    {
+        return [
+            'old configuration only' => [null, false],
+            'report from previous session' => ['older-command', false],
+            'report arrived before ack' => ['cmd-cal-race', true],
+        ];
+    }
+
+    #[DataProvider('reportOrder')]
+    public function test_command_ack_requires_report_for_the_current_point(?string $reported, bool $complete): void
     {
         [$zone, $channel] = $this->makeSensorChannel('ph_sensor', 'PH');
         $node = $channel->node;
@@ -329,6 +374,7 @@ class SensorCalibrationControllerTest extends TestCase
             'sensor_type' => 'ph',
             'status' => SensorCalibration::STATUS_POINT_2_PENDING,
             'point_2_command_id' => 'cmd-cal-race',
+            'meta' => ['_report_for' => $reported, '_sensor_node_id' => $channel->node_id],
         ]);
 
         Command::query()->create([
@@ -348,6 +394,13 @@ class SensorCalibrationControllerTest extends TestCase
             ->assertOk();
 
         $calibration->refresh();
+        if (! $complete) {
+            $this->assertSame(SensorCalibration::STATUS_POINT_2_PENDING, $calibration->status);
+            $this->assertNull($calibration->completed_at);
+            $this->assertTrue($calibration->meta['awaiting_config_report']);
+
+            return;
+        }
         $this->assertSame(SensorCalibration::STATUS_COMPLETED, $calibration->status);
         $this->assertNotNull($calibration->completed_at);
         $this->assertFalse((bool) data_get($calibration->meta, 'awaiting_config_report'));
